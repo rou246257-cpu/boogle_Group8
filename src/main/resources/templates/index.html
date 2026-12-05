@@ -54,30 +54,61 @@
         }
 
         .results {
-            max-width: 650px;
+            max-width: 750px;
             margin: 35px auto;
         }
 
         .result {
             background: white;
-            padding: 18px;
-            margin-bottom: 12px;
-            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 15px;
+            border-radius: 12px;
             overflow-wrap: anywhere;
         }
 
         .result a {
             color: #1a0dab;
             font-size: 18px;
+            text-decoration: none;
+        }
+
+        .result a:hover {
+            text-decoration: underline;
         }
 
         .result p {
             color: #555;
             font-size: 14px;
+            line-height: 1.7;
+        }
+
+        .url {
+            color: #188038 !important;
+            font-size: 12px !important;
+        }
+
+        .rank {
+            color: #666;
+            font-size: 13px;
+            margin-bottom: 10px;
+        }
+
+        .score {
+            color: #1967d2;
+            font-weight: bold;
+        }
+
+        .details {
+            margin-top: 12px;
+            padding: 12px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            font-size: 13px;
+            line-height: 1.8;
         }
 
         .error {
-            max-width: 650px;
+            max-width: 750px;
             margin: 20px auto;
             color: #d93025;
             text-align: center;
@@ -85,6 +116,7 @@
 
         .empty {
             color: #666;
+            text-align: center;
         }
     </style>
 </head>
@@ -105,7 +137,7 @@
 
     </form>
 
-    <!-- API 連線錯誤提示 -->
+    <!-- 搜尋錯誤 -->
     <p class="error"
        th:if="${error != null}"
        th:text="${error}">
@@ -120,23 +152,71 @@
         <!-- 沒有結果 -->
         <p class="empty"
            th:if="${results.isEmpty()}">
-            沒有找到符合條件的搜尋結果。
+            沒有找到符合條件的獎學金資料。
         </p>
 
         <!-- 顯示每筆搜尋結果 -->
         <div class="result"
-             th:each="item : ${results}">
+             th:each="item, stat : ${results}">
 
-            <a th:href="${item.value}"
-               th:text="${item.key}"
+            <!-- 排名與分數 -->
+            <div class="rank">
+                排名：
+                <span th:text="${stat.count}">1</span>
+
+                ｜
+                評分：
+                <span class="score"
+                      th:text="${#numbers.formatDecimal(item.score, 1, 4)}">
+                    0.0000
+                </span>
+            </div>
+
+            <!-- 獎學金名稱 -->
+            <a th:href="${item.url}"
+               th:text="${item.title}"
                target="_blank"
                rel="noopener noreferrer">
-                搜尋結果標題
+                獎學金名稱
             </a>
 
-            <p th:text="${item.value}">
-                搜尋結果網址
+            <!-- 網址 -->
+            <p class="url"
+               th:text="${item.url}">
+                網址
             </p>
+
+            <!-- 描述 -->
+            <p th:if="${item.description != null and !item.description.isEmpty()}"
+               th:text="${item.description}">
+                獎學金介紹
+            </p>
+
+            <!-- 詳細資訊 -->
+            <div class="details">
+
+                <div>
+                    <strong>申請截止日期：</strong>
+                    <span th:text="${item.deadline != null and !item.deadline.isEmpty() ? item.deadline : '未提供'}">
+                        未提供
+                    </span>
+                </div>
+
+                <div>
+                    <strong>申請資格：</strong>
+                    <span th:text="${item.eligibility != null and !item.eligibility.isEmpty() ? item.eligibility : '未提供'}">
+                        未提供
+                    </span>
+                </div>
+
+                <div>
+                    <strong>獎學金金額：</strong>
+                    <span th:text="${item.amount != null and !item.amount.isEmpty() ? item.amount : '未提供'}">
+                        未提供
+                    </span>
+                </div>
+
+            </div>
 
         </div>
 

@@ -1,7 +1,7 @@
 
 package boogle;
 
-import java.util.Map;
+import java.util.List;
 
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -12,10 +12,11 @@ import org.springframework.web.client.RestClientException;
 @Controller
 public class SearchController {
 
-    private final TavilySearchService tavilySearchService;
+    private final SearchEngine searchEngine;
 
-    public SearchController(TavilySearchService tavilySearchService) {
-        this.tavilySearchService = tavilySearchService;
+    // 改為使用新的搜尋引擎
+    public SearchController(SearchEngine searchEngine) {
+        this.searchEngine = searchEngine;
     }
 
     @GetMapping("/")
@@ -25,21 +26,33 @@ public class SearchController {
 
     @GetMapping("/search")
     public String search(
-            @RequestParam String query,
+            @RequestParam(defaultValue = "") String query,
             Model model) {
 
         model.addAttribute("query", query);
 
+        // 檢查是否輸入關鍵字
         if (query == null || query.trim().isEmpty()) {
-            model.addAttribute("error", "請輸入搜尋關鍵字。");
+            model.addAttribute(
+                    "error",
+                    "請輸入搜尋關鍵字。"
+            );
             return "index";
         }
 
         try {
-            Map<String, String> results =
-                    tavilySearchService.search(query);
+            // 呼叫 SearchEngine 執行搜尋與排名
+            List<Scholarship> results =
+                    searchEngine.search(query);
 
             model.addAttribute("results", results);
+
+            if (results.isEmpty()) {
+                model.addAttribute(
+                        "message",
+                        "目前找不到符合條件的獎學金資料。"
+                );
+            }
 
         } catch (RestClientException e) {
             model.addAttribute(
