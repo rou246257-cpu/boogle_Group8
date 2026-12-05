@@ -7,6 +7,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestClientException;
 
 @Controller
@@ -54,6 +55,12 @@ public class SearchController {
                 );
             }
 
+        } catch (RestClientResponseException e) {
+            model.addAttribute(
+                    "error",
+                    "Tavily 搜尋服務回應失敗（HTTP " +
+                    e.getStatusCode().value() + "）。請檢查 API Key、方案額度或 Tavily 帳戶狀態。"
+            );
         } catch (RestClientException e) {
             model.addAttribute(
                     "error",

@@ -3,7 +3,6 @@ package boogle;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
@@ -54,7 +53,18 @@ public class SearchEngine {
                         htmlHandler.getHTML(scholarship.getUrl());
 
                 // 擷取父網頁詳細資訊
-                fillScholarshipDetails(scholarship, html);
+                String pageText =
+                        fillScholarshipDetails(scholarship, html);
+
+                // 只保留與獎學金有關的搜尋結果
+                if (!isScholarshipRelated(scholarship)
+                        || !scorer.matchesSearchQuery(
+                                scholarship,
+                                keyword,
+                                pageText
+                        )) {
+                    continue;
+                }
 
                 // 計算父網頁分數
                 scorer.calculateScore(scholarship, keyword);
@@ -98,14 +108,19 @@ public class SearchEngine {
                                 );
 
                         // 擷取子網頁詳細資料
-                        fillScholarshipDetails(
+                        String childText = fillScholarshipDetails(
                                 childScholarship,
                                 childHtml
                         );
 
                         // 只保留與獎學金有關的子頁面
                         if (!isScholarshipRelated(
-                                childScholarship)) {
+                                childScholarship)
+                                || !scorer.matchesSearchQuery(
+                                        childScholarship,
+                                        keyword,
+                                        childText
+                                )) {
                             continue;
                         }
 
@@ -133,9 +148,21 @@ public class SearchEngine {
 
                 // 父網頁無法讀取時
                 // 保留 Tavily 的搜尋標題與網址
+                String searchSnippet =
+                        scholarship.getDescription();
                 scholarship.setDescription(
                         "網站內容暫時無法讀取"
                 );
+
+                // 無法讀取內容時，至少要求搜尋標題提及獎學金
+                if (!isScholarshipRelated(scholarship)
+                        || !scorer.matchesSearchQuery(
+                                scholarship,
+                                keyword,
+                                searchSnippet
+                        )) {
+                    continue;
+                }
 
                 scorer.calculateScore(
                         scholarship,
@@ -181,18 +208,16 @@ public class SearchEngine {
             rankedResults.add(scholarship);
         }
 
-        // Step 5：依綜合分數由高到低排序
+        // Step 5：指定學校結果優先，再依綜合分數排序
         rankedResults.sort(
-                Comparator.comparingDouble(
-                        Scholarship::getScore
-                ).reversed()
+                scorer.rankingComparator(keyword)
         );
 
         return rankedResults;
     }
 
     // 擷取網頁中的獎學金詳細資訊
-    private void fillScholarshipDetails(
+    private String fillScholarshipDetails(
             Scholarship scholarship,
             String html) {
 
@@ -209,19 +234,34 @@ public class SearchEngine {
 
         // 使用已完成的 ScholarshipExtractor
         scholarship.setDeadline(
-                extractor.extractDeadline(text)
+                extractor.extractDeadline(
+                        scholarship.getTitle(),
+                        text,
+                        scholarship.getUrl()
+                )
         );
 
-        scholarship.setEligibility(
-                extractor.extractEligibility(text)
-        );
-
+        boolean listingPage =
+                extractor.isScholarshipListingPage(
+                        scholarship.getTitle(),
+                        text,
+                        scholarship.getUrl()
+                );
+        scholarship.setEligibility(listingPage
+                ? "未提供"
+                : extractor.extractEligibility(text));
         scholarship.setAmount(
-                extractor.extractAmount(text)
+                extractor.extractAmount(
+                        scholarship.getTitle(),
+                        text,
+                        scholarship.getUrl()
+                )
         );
+
+        return text;
     }
 
-    // 判斷子網頁是否與獎學金有關
+    // 判斷網頁是否與獎學金有關
     private boolean isScholarshipRelated(
             Scholarship scholarship) {
 

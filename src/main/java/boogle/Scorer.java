@@ -4,6 +4,7 @@ package boogle;
 import java.net.URI;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -25,6 +26,78 @@ public class Scorer {
 
         scholarship.setScore(score);
         return score;
+    }
+
+    Comparator<Scholarship> rankingComparator(String keyword) {
+        return (left, right) -> {
+            boolean leftMatchesSchool =
+                    matchesRequestedSchool(left, keyword);
+            boolean rightMatchesSchool =
+                    matchesRequestedSchool(right, keyword);
+
+            if (leftMatchesSchool != rightMatchesSchool) {
+                return leftMatchesSchool ? -1 : 1;
+            }
+
+            return Double.compare(
+                    right.getScore(),
+                    left.getScore()
+            );
+        };
+    }
+
+    boolean matchesRequestedSchool(
+            Scholarship scholarship, String keyword) {
+
+        if (scholarship == null
+                || keyword == null
+                || keyword.trim().isEmpty()) {
+            return false;
+        }
+
+        String[] schoolAliases =
+                getSchoolAliases(keyword.trim().toLowerCase(Locale.ROOT));
+
+        return schoolAliases.length > 0
+                && (containsAny(
+                            safe(scholarship.getTitle()),
+                            schoolAliases
+                    )
+                    || containsAny(
+                            safe(scholarship.getUrl()),
+                            schoolAliases
+                    ));
+    }
+
+    boolean matchesSearchQuery(
+            Scholarship scholarship,
+            String keyword,
+            String pageText) {
+
+        if (scholarship == null
+                || keyword == null
+                || keyword.trim().isEmpty()) {
+            return false;
+        }
+
+        String query = keyword.trim()
+                .toLowerCase(Locale.ROOT);
+
+        // Keep broad results for explicit school searches; ranking promotes
+        // the requested school's pages without excluding other schools.
+        if (getSchoolAliases(query).length > 0) {
+            return true;
+        }
+
+        List<String> terms = splitKeywords(query);
+        String content = (
+                safe(scholarship.getTitle()) + " " +
+                safe(scholarship.getUrl()) + " " +
+                safe(pageText)
+        ).toLowerCase(Locale.ROOT);
+
+        return !terms.isEmpty()
+                && terms.stream().allMatch(content::contains);
     }
 
     // T：主題相關性與申請資訊價值

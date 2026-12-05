@@ -9,6 +9,11 @@ import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 
@@ -42,6 +47,12 @@ public class TavilySearchService {
         Map<String, String> results =
                 new LinkedHashMap<>();
 
+        if (apiKey == null || apiKey.trim().isEmpty()) {
+            throw new IllegalStateException(
+                    "TAVILY_APIKEY is missing or blank"
+            );
+        }
+
         // 避免空白搜尋
         if (query == null || query.trim().isEmpty()) {
             return results;
@@ -71,7 +82,7 @@ public class TavilySearchService {
         Map<String, Object> request =
                 new LinkedHashMap<>();
 
-        request.put("api_key", apiKey);
+        request.put("api_key", apiKey.trim());
         request.put("query", searchQuery);
 
         // 擴大候選搜尋結果
@@ -86,11 +97,32 @@ public class TavilySearchService {
         request.put("include_images", false);
 
         // 呼叫 Tavily API
-        Map<?, ?> response = restTemplate.postForObject(
-                url,
-                request,
-                Map.class
-        );
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setBearerAuth(apiKey.trim());
+
+        Map<?, ?> response;
+
+        try {
+            response = restTemplate.postForObject(
+                    url,
+                    new HttpEntity<>(request, headers),
+                    Map.class
+            );
+        } catch (RestClientResponseException e) {
+            System.err.println(
+                    "[Boogle] Tavily 回應失敗：" +
+                    e.getStatusCode() + " " +
+                    e.getResponseBodyAsString()
+            );
+            throw e;
+        } catch (RestClientException e) {
+            System.err.println(
+                    "[Boogle] Tavily 連線失敗：" +
+                    e.getMessage()
+            );
+            throw e;
+        }
 
         if (response == null ||
                 !(response.get("results") instanceof List<?>)) {
