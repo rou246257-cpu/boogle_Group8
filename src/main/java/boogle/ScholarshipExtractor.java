@@ -41,6 +41,7 @@ public class ScholarshipExtractor {
                     "報名截止|申請期限|申請繳件|繳件期限|" +
                     "繳交期限|繳交截止|" +
                     "上傳期限|申請日期|申請期間|報名期間|" +
+                    "報名時間|報名日期|收件期間|收件日期|" +
                     "申請至|截止至|deadline|due date)" +
                     "[：:\\s]*([^。；;\\n]{0,100})",
                     Pattern.CASE_INSENSITIVE
