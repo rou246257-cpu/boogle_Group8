@@ -2,361 +2,1023 @@
 package boogle;
 
 import java.io.IOException;
+import java.net.URI;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.CompletionService;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 import org.springframework.stereotype.Service;
+import jakarta.annotation.PreDestroy;
 
 @Service
 public class SearchEngine {
 
-    // 每個父網頁最多讀取 3 個和獎學金有關的子連結
-    // （期中報告設定上限為 5 個，平行處理後可以多讀一些）
-    private static final int MAX_CHILD_LINKS = 3;
+    // ==========================================
+    // 1. 搜尋效能設定
+    // ==========================================
 
-    // 同時處理幾個搜尋結果
-    private static final int THREAD_COUNT = 8;
+    private static final int MAX_CHILD_LINKS = 2;
 
-    // 單一搜尋結果最多等待幾秒
-    private static final int RESULT_TIMEOUT_SECONDS = 25;
+    private static final int THREAD_COUNT = 12;
 
-    // 整次搜尋最多等幾秒讀網頁，超過的網站直接放棄
-    private static final int SEARCH_TIME_LIMIT_SECONDS = 15;
+    // Tavily 回傳結果後，最多等待 5 秒讀取網頁
+    private static final int SEARCH_TIME_LIMIT_SECONDS = 5;
 
-    // 去重加分：每多一個來源乘以 1.05，最多 1.2
+    private static final long SEARCH_CACHE_TTL_MILLIS =
+            TimeUnit.MINUTES.toMillis(5);
+
+    private static final long PARTIAL_CACHE_TTL_MILLIS =
+            TimeUnit.MINUTES.toMillis(1);
+
+    private static final int MAX_CACHED_SEARCHES = 20;
+
     private static final double SOURCE_BONUS = 1.05;
+
     private static final double MAX_SOURCE_BONUS = 1.2;
 
-    // 執行緒池：讓多個網頁同時下載，而不是一個一個等
+    private final Map<String, CachedSearch> searchCache =
+            new LinkedHashMap<>(16, 0.75f, true);
+
     private final ExecutorService executor =
-            Executors.newFixedThreadPool(THREAD_COUNT, task -> {
-                Thread thread = new Thread(task, "boogle-search");
-                // 程式結束時不必等這些執行緒
-                thread.setDaemon(true);
-                return thread;
-            });
+            Executors.newFixedThreadPool(
+                    THREAD_COUNT,
+                    task -> {
+
+                        Thread thread =
+                                new Thread(task, "boogle-search");
+
+                        thread.setDaemon(true);
+
+                        return thread;
+                    }
+            );
 
     private final GoogleSearcher googleSearcher;
+
     private final HTMLHandler htmlHandler;
+
     private final ScholarshipExtractor extractor;
+
     private final Scorer scorer;
 
     public SearchEngine(GoogleSearcher googleSearcher) {
 
         this.googleSearcher = googleSearcher;
+
         this.htmlHandler = new HTMLHandler();
+
         this.extractor = new ScholarshipExtractor();
+
         this.scorer = new Scorer();
     }
 
-    // 執行完整搜尋流程
+    @PreDestroy
+    public void shutdown() {
+
+        executor.shutdownNow();
+    }
+
+    // ==========================================
+    // 2. 快取資料結構
+    // ==========================================
+
+    private static class CachedSearch {
+
+        private final List<Scholarship> results;
+
+        private final long savedAt;
+
+        private final long ttlMillis;
+
+        private CachedSearch(
+                List<Scholarship> results,
+                long ttlMillis) {
+
+            this.results = List.copyOf(results);
+
+            this.savedAt = System.currentTimeMillis();
+
+            this.ttlMillis = ttlMillis;
+        }
+
+        private boolean isExpired(long now) {
+
+            return now - savedAt >= ttlMillis;
+        }
+    }
+
+    // 保留原始搜尋摘要
+    // 網頁逾時時可以建立獨立的備援結果
+
+    private record Candidate(
+            String title,
+            String url,
+            String snippet) {
+    }
+
+    // ==========================================
+    // 3. 執行搜尋
+    // ==========================================
+
     public List<Scholarship> search(String keyword) {
 
-        List<Scholarship> rankedResults = new ArrayList<>();
+        if (keyword == null || keyword.isBlank()) {
 
-        if (keyword == null || keyword.trim().isEmpty()) {
-            return rankedResults;
+            return new ArrayList<>();
         }
+
+        String cacheKey = normalizeKeyword(keyword);
 
         long startTime = System.currentTimeMillis();
 
-        // Step 1：呼叫 Tavily 搜尋
+        // Step 0：查詢快取
+
+        List<Scholarship> cached =
+                getCachedResults(cacheKey);
+
+        if (cached != null) {
+
+            System.out.println(
+                    "[Boogle] 搜尋快取命中，共 " +
+                    cached.size() +
+                    " 筆，耗時 " +
+                    (System.currentTimeMillis() - startTime) +
+                    " 毫秒"
+            );
+
+            return cached;
+        }
+
+        // Step 1：呼叫 Tavily
+
+        long apiStart = System.currentTimeMillis();
+
         List<Scholarship> searchResults =
                 googleSearcher.search(keyword);
 
-        // Step 2：同時讀取每一筆搜尋結果與子網頁（平行處理）
-        List<Future<Scholarship>> futures = new ArrayList<>();
+        long apiTime =
+                System.currentTimeMillis() - apiStart;
 
-        for (Scholarship scholarship : searchResults) {
-            futures.add(executor.submit(
-                    () -> fetchResult(scholarship, keyword)
-            ));
+        System.out.println(
+                "[Boogle Timing] Tavily API：" +
+                apiTime + " ms"
+        );
+
+        // Step 2：下載前先進行網址去重
+
+        List<Scholarship> uniqueResults =
+                removeDuplicateUrls(searchResults);
+
+        System.out.println(
+                "[Boogle] 原始候選：" +
+                searchResults.size() +
+                "，去重後：" +
+                uniqueResults.size()
+        );
+
+        // Step 3：建立平行搜尋工作
+
+        CompletionService<Scholarship> completionService =
+                new ExecutorCompletionService<>(executor);
+
+        Map<Future<Scholarship>, Candidate> pending =
+                new LinkedHashMap<>();
+
+        long fetchStart = System.currentTimeMillis();
+
+        long deadline = System.nanoTime() +
+                TimeUnit.SECONDS.toNanos(
+                        SEARCH_TIME_LIMIT_SECONDS
+                );
+
+        for (Scholarship scholarship : uniqueResults) {
+
+            Candidate candidate = new Candidate(
+                    scholarship.getTitle(),
+                    scholarship.getUrl(),
+                    scholarship.getDescription()
+            );
+
+            Future<Scholarship> future =
+                    completionService.submit(
+                            () -> fetchResult(
+                                    scholarship,
+                                    keyword,
+                                    deadline
+                            )
+                    );
+
+            pending.put(future, candidate);
         }
 
-        List<Scholarship> fetched = new ArrayList<>();
+        List<Scholarship> fetched =
+                new ArrayList<>();
 
-        // 整次搜尋的截止時間：時間到還沒讀完的網站直接放棄
-        long deadline = System.currentTimeMillis()
-                + SEARCH_TIME_LIMIT_SECONDS * 1000L;
+        boolean complete = true;
 
-        // 依原本順序收集結果
-        for (Future<Scholarship> future : futures) {
+        int fallbackCount = 0;
+
+        // Step 4：先完成的網頁先收集
+
+        while (!pending.isEmpty()) {
+
+            long remaining =
+                    deadline - System.nanoTime();
+
+            if (remaining <= 0) {
+
+                complete = false;
+
+                break;
+            }
 
             try {
 
-                long remaining = Math.max(
-                        0, deadline - System.currentTimeMillis()
-                );
+                Future<Scholarship> future =
+                        completionService.poll(
+                                remaining,
+                                TimeUnit.NANOSECONDS
+                        );
 
-                Scholarship result = future.get(
-                        Math.min(remaining,
-                                 RESULT_TIMEOUT_SECONDS * 1000L),
-                        TimeUnit.MILLISECONDS
-                );
+                if (future == null) {
 
-                if (result != null) {
-                    fetched.add(result);
+                    complete = false;
+
+                    break;
                 }
 
-            } catch (TimeoutException e) {
+                Candidate candidate =
+                        pending.remove(future);
 
-                future.cancel(true);
+                try {
+
+                    Scholarship result = future.get();
+
+                    if (result != null) {
+
+                        fetched.add(result);
+
+                        if (Thread.currentThread()
+                                .isInterrupted()) {
+
+                            complete = false;
+
+                            break;
+                        }
+                    }
+
+                } catch (ExecutionException e) {
+
+                    complete = false;
+
+                    Scholarship fallback =
+                            createFallback(
+                                    candidate,
+                                    keyword
+                            );
+
+                    if (fallback != null) {
+
+                        fetched.add(fallback);
+
+                        fallbackCount++;
+                    }
+                }
 
             } catch (InterruptedException e) {
 
+                complete = false;
+
                 Thread.currentThread().interrupt();
+
                 break;
-
-            } catch (ExecutionException e) {
-
-                // 單一網站處理出錯時略過，不影響其他結果
-                System.err.println(
-                        "[Boogle] 處理搜尋結果失敗：" +
-                        e.getCause()
-                );
             }
         }
 
-        // 優先顯示包含所有關鍵字的結果
-        // 如果一筆都沒有（例如韓文關鍵字配英文網頁），改顯示相關的獎學金結果
-        List<Scholarship> matched = new ArrayList<>();
+        // Step 5：尚未完成的網站改用搜尋摘要
+        // 不因為單一網站太慢而失去全部結果
+
+        for (Map.Entry<Future<Scholarship>, Candidate> entry
+                : pending.entrySet()) {
+
+            Future<Scholarship> future =
+                    entry.getKey();
+
+            if (future.isDone() && !future.isCancelled()) {
+
+                try {
+
+                    Scholarship result = future.get();
+
+                    if (result != null) {
+
+                        fetched.add(result);
+                    }
+
+                    continue;
+
+                } catch (ExecutionException e) {
+
+                    complete = false;
+
+                } catch (InterruptedException e) {
+
+                    Thread.currentThread().interrupt();
+                }
+            }
+
+            future.cancel(true);
+
+            if (Thread.currentThread().isInterrupted()) {
+
+                continue;
+            }
+
+            Scholarship fallback =
+                    createFallback(
+                            entry.getValue(),
+                            keyword
+                    );
+
+            if (fallback != null) {
+
+                fetched.add(fallback);
+
+                fallbackCount++;
+            }
+        }
+
+        long fetchTime =
+                System.currentTimeMillis() - fetchStart;
+
+        System.out.println(
+                "[Boogle Timing] 網頁讀取及摘要備援：" +
+                fetchTime + " ms"
+        );
+
+        System.out.println(
+                "[Boogle] 逾時或失敗摘要備援：" +
+                fallbackCount + " 筆"
+        );
+
+        // Step 6：優先保留符合關鍵字的結果
+
+        List<Scholarship> matched =
+                new ArrayList<>();
+
         for (Scholarship scholarship : fetched) {
+
             if (scholarship.isQueryMatched()) {
+
                 matched.add(scholarship);
             }
         }
 
-        // 有完全符合的結果時只顯示那些；沒有的話保留全部
-        // （SearchController 會用 isQueryMatched() 判斷要不要顯示提示）
+        // 若沒有完全符合的結果，
+        // 保留相關獎學金資料
+
         if (!matched.isEmpty()) {
+
             fetched = matched;
         }
 
-        // Step 3：計算本次搜尋所有網頁的平均字數（R 的長度修正用）
-        double avgLength = averageContentLength(fetched);
+        // Step 7：計算平均內容長度
 
-        // Step 4：計分（父網頁占 80%，子網頁平均占 20%）
+        long rankingStart =
+                System.currentTimeMillis();
+
+        double avgLength =
+                averageContentLength(fetched);
+
+        // Step 8：計算父網頁與子網頁分數
+
         for (Scholarship scholarship : fetched) {
-            scoreWithChildren(scholarship, keyword, avgLength);
+
+            scoreWithChildren(
+                    scholarship,
+                    keyword,
+                    avgLength
+            );
         }
 
-        // Step 5：合併重複的獎學金，被越多網站提到加成越多
-        rankedResults = mergeDuplicates(fetched);
+        // Step 9：合併重複結果
 
-        // Step 6：指定學校結果優先，再依綜合分數排序
+        fetched.removeIf(scholarship ->
+                scholarship.getScore() <= 0.0
+        );
+
+        List<Scholarship> rankedResults =
+                mergeDuplicates(fetched);
+
+        // Step 10：使用原本的評分排序
+
         rankedResults.sort(
                 scorer.rankingComparator(keyword)
         );
 
         System.out.println(
-                "[Boogle] 搜尋完成，共 " + rankedResults.size() +
+                "[Boogle Timing] 評分與排序：" +
+                (System.currentTimeMillis() - rankingStart) +
+                " ms"
+        );
+
+        // Step 11：儲存快取
+
+        if (!rankedResults.isEmpty()
+                && !Thread.currentThread().isInterrupted()) {
+
+            saveCachedResults(
+                    cacheKey,
+                    rankedResults,
+                    complete
+            );
+        }
+
+        System.out.println(
+                "[Boogle] 搜尋完成，共 " +
+                rankedResults.size() +
                 " 筆，耗時 " +
-                (System.currentTimeMillis() - startTime) + " 毫秒"
+                (System.currentTimeMillis() - startTime) +
+                " 毫秒"
         );
 
         return rankedResults;
     }
 
-    // 讀取單一筆搜尋結果與它的子網頁，並擷取資訊
-    // 不符合條件時回傳 null（計分在全部讀完後才做）
-    private Scholarship fetchResult(
-            Scholarship scholarship,
+    // ==========================================
+    // 4. 搜尋關鍵字正規化
+    // ==========================================
+
+    private String normalizeKeyword(String keyword) {
+
+        return Normalizer.normalize(
+                keyword,
+                Normalizer.Form.NFKC
+        )
+        .trim()
+        .replaceAll("\\s+", " ")
+        .toLowerCase(Locale.ROOT);
+    }
+
+    // ==========================================
+    // 5. 讀取搜尋快取
+    // ==========================================
+
+    private List<Scholarship> getCachedResults(
             String keyword) {
 
-        try {
+        synchronized (searchCache) {
 
-            // 讀取父網頁 HTML
-            String html =
-                    htmlHandler.getHTML(scholarship.getUrl());
+            long now = System.currentTimeMillis();
 
-            // 擷取父網頁詳細資訊
-            String pageText =
-                    fillScholarshipDetails(scholarship, html);
+            searchCache.entrySet().removeIf(
+                    entry ->
+                            entry.getValue().isExpired(now)
+            );
 
-            // 只保留與獎學金有關的搜尋結果
-            if (!isScholarshipRelated(scholarship)) {
+            CachedSearch cached =
+                    searchCache.get(keyword);
+
+            if (cached == null) {
+
                 return null;
             }
 
-            // 記錄是否包含所有關鍵字（沒有完全符合的結果時才會顯示這類）
+            return new ArrayList<>(cached.results);
+        }
+    }
+
+    // ==========================================
+    // 6. 儲存搜尋快取
+    // ==========================================
+
+    private void saveCachedResults(
+            String keyword,
+            List<Scholarship> results,
+            boolean complete) {
+
+        long ttl = complete
+                ? SEARCH_CACHE_TTL_MILLIS
+                : PARTIAL_CACHE_TTL_MILLIS;
+
+        synchronized (searchCache) {
+
+            long now = System.currentTimeMillis();
+
+            searchCache.entrySet().removeIf(
+                    entry ->
+                            entry.getValue().isExpired(now)
+            );
+
+            searchCache.put(
+                    keyword,
+                    new CachedSearch(results, ttl)
+            );
+
+            while (searchCache.size()
+                    > MAX_CACHED_SEARCHES) {
+
+                String oldestKey =
+                        searchCache.keySet()
+                                .iterator().next();
+
+                searchCache.remove(oldestKey);
+            }
+        }
+    }
+
+    // ==========================================
+    // 7. 下載前先移除重複網址
+    // ==========================================
+
+    private List<Scholarship> removeDuplicateUrls(
+            List<Scholarship> results) {
+
+        Map<String, Scholarship> unique =
+                new LinkedHashMap<>();
+
+        for (Scholarship scholarship : results) {
+
+            String key =
+                    normalizeUrl(scholarship.getUrl());
+
+            if (!key.isBlank()) {
+
+                unique.putIfAbsent(key, scholarship);
+            }
+        }
+
+        return new ArrayList<>(unique.values());
+    }
+
+    // ==========================================
+    // 8. 網址正規化
+    // ==========================================
+
+    private String normalizeUrl(String url) {
+
+        if (url == null || url.isBlank()) {
+
+            return "";
+        }
+
+        try {
+
+            URI uri = URI.create(url).normalize();
+
+            String host = uri.getHost();
+
+            if (host == null) {
+
+                return url;
+            }
+
+            host = host.toLowerCase(Locale.ROOT);
+
+            if (host.startsWith("www.")) {
+
+                host = host.substring(4);
+            }
+
+            String path = uri.getRawPath();
+
+            if (path == null || path.isEmpty()) {
+
+                path = "/";
+            }
+
+            if (path.length() > 1) {
+
+                path = path.replaceAll("/+$", "");
+            }
+
+            String query = uri.getRawQuery();
+
+            List<String> retained =
+                    new ArrayList<>();
+
+            // 移除追蹤參數，
+            // 保留可能影響獎學金內容的參數
+
+            if (query != null) {
+
+                for (String parameter : query.split("&")) {
+
+                    String name = parameter
+                            .split("=", 2)[0]
+                            .toLowerCase(Locale.ROOT);
+
+                    if (name.startsWith("utm_")
+                            || name.equals("fbclid")
+                            || name.equals("gclid")
+                            || name.equals("msclkid")) {
+
+                        continue;
+                    }
+
+                    // JASSO 的顯示模式參數
+
+                    if ((host.equals("jasso.go.jp")
+                            || host.endsWith(".jasso.go.jp"))
+                            && name.equals("vm")) {
+
+                        continue;
+                    }
+
+                    retained.add(parameter);
+                }
+            }
+
+            String cleanQuery =
+                    retained.isEmpty()
+                            ? ""
+                            : "?" + String.join("&", retained);
+
+            return uri.getScheme().toLowerCase(Locale.ROOT)
+                    + "://" + host
+                    + (uri.getPort() == -1
+                        || uri.getPort() == 443
+                        ? ""
+                        : ":" + uri.getPort())
+                    + path
+                    + cleanQuery;
+
+        } catch (IllegalArgumentException e) {
+
+            return url;
+        }
+    }
+
+    // ==========================================
+    // 9. 讀取父網頁與子網頁
+    // ==========================================
+
+    private Scholarship fetchResult(
+            Scholarship scholarship,
+            String keyword,
+            long deadline) {
+
+        Candidate original = new Candidate(
+                scholarship.getTitle(),
+                scholarship.getUrl(),
+                scholarship.getDescription()
+        );
+
+        try {
+
+            if (System.nanoTime() >= deadline
+                    || Thread.currentThread().isInterrupted()) {
+
+                return createFallback(original, keyword);
+            }
+
+            String html =
+                    htmlHandler.getHTML(
+                            scholarship.getUrl()
+                    );
+
+            String pageText =
+                    fillScholarshipDetails(
+                            scholarship,
+                            html
+                    );
+
+            if (!isScholarshipRelated(
+                    scholarship, pageText)) {
+
+                return null;
+            }
+
             scholarship.setQueryMatched(
                     scorer.matchesSearchQuery(
-                            scholarship, keyword, pageText
+                            scholarship,
+                            keyword,
+                            pageText
                     )
             );
 
-            // 擷取父網頁中和獎學金有關的子連結
+            // 剩餘時間不足時不再讀取子網頁
+
+            if (deadline - System.nanoTime()
+                    < TimeUnit.MILLISECONDS.toNanos(800)) {
+
+                return scholarship;
+            }
+
             List<String> childLinks =
                     htmlHandler.extractChildLinks(
                             html,
                             scholarship.getUrl()
                     );
 
+            Set<String> visited =
+                    new LinkedHashSet<>();
+
+            visited.add(
+                    normalizeUrl(scholarship.getUrl())
+            );
+
             int attempts = 0;
 
             for (String childUrl : childLinks) {
 
                 if (attempts >= MAX_CHILD_LINKS) {
+
                     break;
+                }
+
+                if (Thread.currentThread().isInterrupted()
+                        || deadline - System.nanoTime()
+                        < TimeUnit.MILLISECONDS.toNanos(800)) {
+
+                    break;
+                }
+
+                String childKey =
+                        normalizeUrl(childUrl);
+
+                if (!visited.add(childKey)) {
+
+                    continue;
                 }
 
                 attempts++;
 
                 try {
 
-                    // 讀取子網頁
                     String childHtml =
                             htmlHandler.getHTML(childUrl);
 
-                    // 擷取子網頁標題
                     String childTitle =
                             htmlHandler.extractTitle(childHtml);
 
-                    if (childTitle.isEmpty()) {
+                    if (childTitle.isBlank()) {
+
                         childTitle = "相關子頁面";
                     }
 
-                    // 建立子網頁的獎學金物件
-                    Scholarship childScholarship =
+                    Scholarship child =
                             new Scholarship(
                                     childTitle,
                                     childUrl
                             );
 
-                    // 擷取子網頁詳細資料
-                    String childText = fillScholarshipDetails(
-                            childScholarship,
-                            childHtml
-                    );
+                    String childText =
+                            fillScholarshipDetails(
+                                    child,
+                                    childHtml
+                            );
 
-                    // 只保留與獎學金有關的子頁面
+                    // 子網頁必須符合搜尋關鍵字
+
                     if (!isScholarshipRelated(
-                            childScholarship)
-                            || !scorer.matchesSearchQuery(
-                                    childScholarship,
-                                    keyword,
-                                    childText
-                            )) {
+                            child, childText)) {
+
                         continue;
                     }
 
-                    // 記錄子網頁，之後計分並顯示在搜尋結果下方
-                    scholarship.addChild(childScholarship);
+                    if (!scorer.matchesSearchQuery(
+                            child,
+                            keyword,
+                            childText)) {
+
+                        continue;
+                    }
+
+                    // 避免只因內文提到 JASSO，
+                    // 就將 MEXT 文章當成主要子網頁
+
+                    if (!isSpecificTopicRelated(
+                            childTitle,
+                            childUrl,
+                            keyword)) {
+
+                        continue;
+                    }
+
+                    child.setQueryMatched(true);
+
+                    scholarship.addChild(child);
 
                 } catch (IOException e) {
 
-                    // 子網頁無法讀取時直接略過
-                    // 不影響其他搜尋結果
+                    // 單一子網頁失敗不影響父網頁
                 }
             }
 
+            return scholarship;
+
         } catch (IOException e) {
 
-            // 父網頁無法讀取時（例如 PDF、網站拒絕程式讀取）
-            // 改用 Tavily 提供的內容摘要來擷取資訊與計分
-            String searchSnippet =
-                    scholarship.getDescription();
-
-            if (searchSnippet == null || searchSnippet.isBlank()) {
-
-                scholarship.setDescription(
-                        "網站內容暫時無法讀取"
-                );
-
-            } else {
-
-                String snippetText =
-                        htmlHandler.extractText(searchSnippet);
-
-                fillDetailsFromText(scholarship, snippetText);
-                scholarship.setFromSnippet(true);
-
-                scholarship.setDescription(
-                        "（網頁無法直接讀取，以下為搜尋摘要）" +
-                        scholarship.getDescription()
-                );
-            }
-
-            // 無法讀取內容時，至少要求搜尋標題提及獎學金
-            if (!isScholarshipRelated(scholarship)) {
-                return null;
-            }
-
-            scholarship.setQueryMatched(
-                    scorer.matchesSearchQuery(
-                            scholarship, keyword, searchSnippet
-                    )
-            );
+            return createFallback(original, keyword);
         }
+    }
+
+    // ==========================================
+    // 10. 搜尋摘要備援
+    // ==========================================
+
+    private Scholarship createFallback(
+            Candidate candidate,
+            String keyword) {
+
+        if (candidate == null) {
+
+            return null;
+        }
+
+        // 建立獨立物件，避免與下載中的執行緒
+        // 同時修改同一個 Scholarship
+
+        Scholarship scholarship =
+                new Scholarship(
+                        candidate.title(),
+                        candidate.url()
+                );
+
+        String snippet = candidate.snippet();
+
+        if (snippet == null || snippet.isBlank()) {
+
+            return null;
+        }
+
+        String text =
+                htmlHandler.extractText(snippet);
+
+        if (text.isBlank()) {
+
+            text = snippet;
+        }
+
+        fillDetailsFromText(
+                scholarship,
+                text
+        );
+
+        if (!isScholarshipRelated(
+                scholarship, text)) {
+
+            return null;
+        }
+
+        scholarship.setFromSnippet(true);
+
+        scholarship.setDescription(
+                "（網頁無法直接讀取，以下為搜尋摘要）" +
+                scholarship.getDescription()
+        );
+
+        scholarship.setQueryMatched(
+                scorer.matchesSearchQuery(
+                        scholarship,
+                        keyword,
+                        text
+                )
+        );
 
         return scholarship;
     }
 
-    // 計算所有網頁（含子網頁）主要內容的平均字數
-    private double averageContentLength(List<Scholarship> results) {
+    // ==========================================
+    // 11. 特定獎學金主題比對
+    // ==========================================
+
+    private boolean isSpecificTopicRelated(
+            String title,
+            String url,
+            String keyword) {
+
+        String target = (
+                title + " " + url
+        ).toLowerCase(Locale.ROOT);
+
+        String query =
+                keyword.toLowerCase(Locale.ROOT);
+
+        String[] programs = {
+
+                "jasso",
+                "mext",
+                "gks",
+                "fulbright",
+                "chevening",
+                "erasmus"
+        };
+
+        for (String program : programs) {
+
+            if (query.matches(
+                    "(?s).*\\b" + program + "\\b.*")) {
+
+                if (!target.contains(program)) {
+
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    // ==========================================
+    // 12. 計算平均內容長度
+    // ==========================================
+
+    private double averageContentLength(
+            List<Scholarship> results) {
 
         long total = 0;
+
         int count = 0;
 
         for (Scholarship scholarship : results) {
 
             if (scholarship.getContentLength() > 0) {
+
                 total += scholarship.getContentLength();
+
                 count++;
             }
 
-            for (Scholarship child : scholarship.getChildren()) {
+            for (Scholarship child
+                    : scholarship.getChildren()) {
+
                 if (child.getContentLength() > 0) {
+
                     total += child.getContentLength();
+
                     count++;
                 }
             }
         }
 
-        return count == 0 ? 0 : (double) total / count;
+        return count == 0
+                ? 0
+                : (double) total / count;
     }
 
-    // 計算父網頁與子網頁的分數，並用 WebNode 合併成綜合分數
+    // ==========================================
+    // 13. 計算父子網頁分數
+    // ==========================================
+
     private void scoreWithChildren(
             Scholarship scholarship,
             String keyword,
             double avgLength) {
 
-        // 計算父網頁分數
-        scorer.calculateScore(scholarship, keyword, avgLength);
+        // 保留原本 T × R × V × C × Q 公式
 
-        // 建立父節點
-        WebNode parentNode = new WebNode(scholarship);
+        scorer.calculateScore(
+                scholarship,
+                keyword,
+                avgLength
+        );
 
-        for (Scholarship child : scholarship.getChildren()) {
+        WebNode parentNode =
+                new WebNode(scholarship);
 
-            // 計算子網頁分數
-            scorer.calculateScore(child, keyword, avgLength);
-            child.setScore(roundScore(child.getScore()));
+        for (Scholarship child
+                : scholarship.getChildren()) {
 
-            // 建立子節點並加入父節點
-            parentNode.addChild(new WebNode(child));
+            scorer.calculateScore(
+                    child,
+                    keyword,
+                    avgLength
+            );
+
+            child.setScore(
+                    roundScore(child.getScore())
+            );
+
+            parentNode.addChild(
+                    new WebNode(child)
+            );
         }
 
         scholarship.sortChildren();
 
-        double parentScore = scholarship.getScore();
+        double parentScore =
+                scholarship.getScore();
 
         int childCount =
                 parentNode.countDescendants();
 
         if (childCount > 0) {
 
-            // WebNode 計算父節點與子節點分數總和
             double totalScore =
                     parentNode.calculateTotalScore();
 
@@ -366,73 +1028,142 @@ public class SearchEngine {
             double childAverage =
                     childTotal / childCount;
 
-            // 父網頁占 80%，子網頁平均占 20%
+            // 保留原本父網頁 80%
+            // 子網頁平均分數 20%
+
             double finalScore =
-                    parentScore * 0.8 +
-                    childAverage * 0.2;
+                    parentScore * 0.8
+                    + childAverage * 0.2;
 
             scholarship.setScore(
                     roundScore(finalScore)
             );
+
             scholarship.setIncludesChildScore(true);
 
         } else {
 
-            // 沒有子節點時保留父網頁分數
             scholarship.setScore(
                     roundScore(parentScore)
             );
         }
     }
 
-    // 合併重複的獎學金（期中報告「去重加分」）
-    // 名稱相同的視為同一筆，保留可信度最高的來源
-    // 每多一個來源分數乘以 1.05，最多乘以 1.2
-    private List<Scholarship> mergeDuplicates(List<Scholarship> results) {
+    // ==========================================
+    // 14. 合併重複結果
+    // ==========================================
 
-        Map<String, List<Scholarship>> groups = new LinkedHashMap<>();
+    private List<Scholarship> mergeDuplicates(
+            List<Scholarship> results) {
+
+        Map<String, Scholarship> uniqueUrls =
+                new LinkedHashMap<>();
 
         for (Scholarship scholarship : results) {
-            String key = duplicateKey(scholarship.getTitle());
-            // 太短的名稱（例如「獎學金」）無法判斷是否同一筆，不合併
-            if (key.length() < 6) {
-                key = "#" + scholarship.getUrl();
+
+            String key =
+                    normalizeUrl(scholarship.getUrl());
+
+            Scholarship existing =
+                    uniqueUrls.get(key);
+
+            if (existing == null
+                    || scholarship.getScore()
+                    > existing.getScore()) {
+
+                uniqueUrls.put(key, scholarship);
             }
-            groups.computeIfAbsent(key, k -> new ArrayList<>())
-                    .add(scholarship);
         }
 
-        List<Scholarship> merged = new ArrayList<>();
+        Map<String, List<Scholarship>> groups =
+                new LinkedHashMap<>();
+
+        for (Scholarship scholarship
+                : uniqueUrls.values()) {
+
+            String key =
+                    duplicateKey(scholarship.getTitle());
+
+            if (key.length() < 6
+                    || isGenericTitle(key)) {
+
+                key = "#" +
+                        normalizeUrl(scholarship.getUrl());
+            }
+
+            groups.computeIfAbsent(
+                    key,
+                    k -> new ArrayList<>()
+            ).add(scholarship);
+        }
+
+        List<Scholarship> merged =
+                new ArrayList<>();
 
         for (List<Scholarship> group : groups.values()) {
 
-            // 可信度高的優先，再比分數
             group.sort((a, b) -> {
-                int byCredibility = Double.compare(
+
+                int credibility = Double.compare(
                         b.getCredibilityScore(),
                         a.getCredibilityScore()
                 );
-                return byCredibility != 0
-                        ? byCredibility
-                        : Double.compare(b.getScore(), a.getScore());
+
+                return credibility != 0
+                        ? credibility
+                        : Double.compare(
+                                b.getScore(),
+                                a.getScore()
+                        );
             });
 
             Scholarship best = group.get(0);
 
-            if (group.size() > 1) {
+            Set<String> sourceHosts =
+                    new LinkedHashSet<>();
 
-                for (int i = 1; i < group.size(); i++) {
-                    best.addOtherSource(group.get(i).getUrl());
+            sourceHosts.add(
+                    sourceHost(best.getUrl())
+            );
+
+            for (int i = 1; i < group.size(); i++) {
+
+                Scholarship other = group.get(i);
+
+                String host =
+                        sourceHost(other.getUrl());
+
+                // 同一網站不重複計算來源加分
+
+                if (sourceHosts.add(host)) {
+
+                    best.addOtherSource(other.getUrl());
                 }
+            }
+
+            int sourceCount = sourceHosts.size();
+
+            if (sourceCount > 1) {
 
                 double bonus = Math.min(
                         MAX_SOURCE_BONUS,
-                        Math.pow(SOURCE_BONUS, group.size() - 1)
+                        Math.pow(
+                                SOURCE_BONUS,
+                                sourceCount - 1
+                        )
                 );
 
-                best.setSourceCount(group.size());
-                best.setSourceBonus(roundScore(bonus));
-                best.setScore(roundScore(best.getScore() * bonus));
+                best.setSourceCount(sourceCount);
+
+                best.setSourceBonus(
+                        roundScore(bonus)
+                );
+
+                best.setScore(
+                        roundScore(
+                                best.getScore() * bonus
+                        )
+                );
             }
 
             merged.add(best);
@@ -441,62 +1172,124 @@ public class SearchEngine {
         return merged;
     }
 
-    // 比對用的名稱：取含有「獎」的那一段，去掉空白與符號
-    // 例如「福蓮獎學金實施辦法 - 輔仁大學哲學系」→「福蓮獎學金實施辦法」
+    private String sourceHost(String url) {
+
+        try {
+
+            String host =
+                    URI.create(url).getHost();
+
+            if (host == null) {
+
+                return url;
+            }
+
+            return host.toLowerCase(Locale.ROOT)
+                    .replaceFirst("^www\\.", "");
+
+        } catch (IllegalArgumentException e) {
+
+            return url;
+        }
+    }
+
+    private boolean isGenericTitle(String key) {
+
+        return key.equals("scholarship")
+                || key.equals("scholarships")
+                || key.equals("獎學金")
+                || key.equals("獎助學金")
+                || key.equals("奨学金")
+                || key.equals("장학금");
+    }
+
     private String duplicateKey(String title) {
 
         if (title == null) {
+
             return "";
         }
 
-        String[] parts = title.split("\\s[-|–—]\\s|\\s*[｜|]\\s*");
+        String[] parts = title.split(
+                "\\s[-|–—]\\s|\\s*[｜|]\\s*"
+        );
+
+        if (parts.length == 0) {
+
+            return "";
+        }
+
         String chosen = parts[0];
 
         for (String part : parts) {
-            String lower = part.toLowerCase(Locale.ROOT);
-            if (part.contains("獎") || part.contains("助學金")
+
+            String lower =
+                    part.toLowerCase(Locale.ROOT);
+
+            if (part.contains("獎")
+                    || part.contains("助學金")
+                    || part.contains("奨学金")
+                    || part.contains("장학금")
                     || lower.contains("scholarship")) {
+
                 chosen = part;
+
                 break;
             }
         }
 
-        return chosen.toLowerCase(Locale.ROOT)
-                .replaceAll("[\\s\\p{Punct}（）()【】「」、，。：]", "");
+        return Normalizer.normalize(
+                chosen,
+                Normalizer.Form.NFKC
+        )
+        .toLowerCase(Locale.ROOT)
+        .replaceAll(
+                "[\\s\\p{Punct}（）()【】「」、，。：]",
+                ""
+        );
     }
 
-    // 擷取網頁中的獎學金詳細資訊
+    // ==========================================
+    // 15. 擷取網頁詳細資料
+    // ==========================================
+
     private String fillScholarshipDetails(
             Scholarship scholarship,
             String html) {
 
-        // 只取主要內容，去掉導覽列、頁首、頁尾
-        String text = htmlHandler.extractMainText(html);
+        String text =
+                htmlHandler.extractMainText(html);
 
-        fillDetailsFromText(scholarship, text);
+        if (text.isBlank()) {
+
+            text = htmlHandler.extractText(html);
+        }
+
+        fillDetailsFromText(
+                scholarship,
+                text
+        );
 
         return text;
     }
 
-    // 從純文字擷取摘要、截止日、資格、金額
-    // （網頁內容或 Tavily 摘要都可以用）
     private void fillDetailsFromText(
             Scholarship scholarship,
             String text) {
 
-        // 保留全文，計算 R 時使用
-        scholarship.setContentText(text);
+        if (text == null) {
 
-        // 儲存前 300 字作為摘要
-        if (text.length() > 300) {
-            scholarship.setDescription(
-                    text.substring(0, 300)
-            );
-        } else {
-            scholarship.setDescription(text);
+            text = "";
         }
 
-        // 使用已完成的 ScholarshipExtractor
+        scholarship.setContentText(text);
+
+        scholarship.setDescription(
+                text.length() > 300
+                        ? text.substring(0, 300)
+                        : text
+        );
+
         scholarship.setDeadline(
                 extractor.extractDeadline(
                         scholarship.getTitle(),
@@ -511,10 +1304,15 @@ public class SearchEngine {
                         text,
                         scholarship.getUrl()
                 );
+
         scholarship.setListingPage(listingPage);
-        scholarship.setEligibility(listingPage
-                ? "未提供"
-                : extractor.extractEligibility(text));
+
+        scholarship.setEligibility(
+                listingPage
+                        ? "未提供"
+                        : extractor.extractEligibility(text)
+        );
+
         scholarship.setAmount(
                 extractor.extractAmount(
                         scholarship.getTitle(),
@@ -522,30 +1320,72 @@ public class SearchEngine {
                         scholarship.getUrl()
                 )
         );
-
     }
 
-    // 判斷網頁是否與獎學金有關
+    // ==========================================
+    // 16. 多語言獎學金相關性判斷
+    // ==========================================
+
     private boolean isScholarshipRelated(
-            Scholarship scholarship) {
+            Scholarship scholarship,
+            String content) {
 
         String text = (
+
                 scholarship.getTitle() + " " +
-                scholarship.getDescription()
+                scholarship.getDescription() + " " +
+                (content == null ? "" : content)
+
         ).toLowerCase(Locale.ROOT);
 
-        return text.contains("獎學金") ||
-               text.contains("獎助學金") ||
-               text.contains("助學金") ||
-               text.contains("scholarship") ||
-               text.contains("奨学金") ||
-               text.contains("장학금") ||
-               text.contains("financial aid");
+        String[] words = {
+
+                // 中文
+                "獎學金",
+                "獎助學金",
+                "助學金",
+                "奖学金",
+                "助学金",
+                "留學補助",
+
+                // 英文
+                "scholarship",
+                "financial aid",
+                "study grant",
+                "student grant",
+                "fellowship",
+                "bursary",
+                "stipend",
+
+                // 日文
+                "奨学金",
+                "学習奨励費",
+                "留学支援制度",
+
+                // 韓文
+                "장학금",
+                "장학생",
+                "유학 지원금"
+        };
+
+        for (String word : words) {
+
+            if (text.contains(word)) {
+
+                return true;
+            }
+        }
+
+        return false;
     }
 
-    // 分數四捨五入到小數點後四位
+    // ==========================================
+    // 17. 分數四捨五入
+    // ==========================================
+
     private double roundScore(double score) {
 
-        return Math.round(score * 10000.0) / 10000.0;
+        return Math.round(score * 10000.0)
+                / 10000.0;
     }
 }
