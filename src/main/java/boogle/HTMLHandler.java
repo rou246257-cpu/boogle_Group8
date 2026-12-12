@@ -12,7 +12,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -21,12 +23,31 @@ public class HTMLHandler {
     private static final int MAX_CHILD_LINKS = 5;
     private static final int MAX_REDIRECTS = 5;
 
+    // 子連結的文字或網址要包含這些詞，才會往下爬
+    private static final String[] SCHOLARSHIP_LINK_WORDS = {
+            "獎學金", "獎助", "助學金", "補助",
+            "奨学金", "장학금", "scholarship", "financial aid", "grant"
+    };
+
+    // 網頁快取：同一個網址 10 分鐘內不重新下載
+    private static final long CACHE_MILLIS = 10 * 60 * 1000;
+    private static final int MAX_CACHE_SIZE = 300;
+
     private final HttpClient client;
+
+    // 網址 → 快取的網頁內容（多個執行緒會同時讀寫，所以用 ConcurrentHashMap）
+    private final Map<String, CachedPage> cache =
+            new ConcurrentHashMap<>();
+
+    private record CachedPage(String html, long time) {
+    }
 
     public HTMLHandler() {
 
         client = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(5))
+                // 部分學校網站與 HTTP/2 不相容，統一使用 HTTP/1.1
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(Duration.ofSeconds(4))
                 // 由程式手動檢查每一次重新導向
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
@@ -34,6 +55,27 @@ public class HTMLHandler {
 
     // 取得網頁 HTML，支援 HTTPS 重新導向
     public String getHTML(String url) throws IOException {
+
+        // 先查快取
+        CachedPage cached = cache.get(url);
+        if (cached != null &&
+            System.currentTimeMillis() - cached.time() < CACHE_MILLIS) {
+            return cached.html();
+        }
+
+        String html = downloadHTML(url);
+
+        // 快取太大時清空，避免占用太多記憶體
+        if (cache.size() >= MAX_CACHE_SIZE) {
+            cache.clear();
+        }
+        cache.put(url, new CachedPage(html, System.currentTimeMillis()));
+
+        return html;
+    }
+
+    // 實際連線下載網頁
+    private String downloadHTML(String url) throws IOException {
 
         try {
 
@@ -44,7 +86,7 @@ public class HTMLHandler {
                 HttpRequest request =
                         HttpRequest.newBuilder()
                         .uri(currentUri)
-                        .timeout(Duration.ofSeconds(10))
+                        .timeout(Duration.ofSeconds(6))
                         .header(
                                 "User-Agent",
                                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -85,8 +127,26 @@ public class HTMLHandler {
                     }
 
                     // 將相對位置轉成完整網址
-                    URI nextUri =
-                            currentUri.resolve(location);
+                    // 中文網址需要先轉碼，否則 URI 會報錯
+                    URI nextUri;
+                    try {
+                        nextUri = currentUri.resolve(
+                                encodeNonAscii(fixEncoding(location))
+                        );
+                    } catch (IllegalArgumentException e) {
+                        throw new IOException(
+                                "重新導向網址格式錯誤：" + location
+                        );
+                    }
+
+                    // 網站要求改用沒加密的 http:// 時，換回 https:// 再試
+                    // 例如日本留學官方網站 studyinjapan.go.jp
+                    if ("http".equalsIgnoreCase(nextUri.getScheme())) {
+                        // "http://..." → "https://..."，其他部分不變
+                        nextUri = URI.create(
+                                "https" + nextUri.toString().substring(4)
+                        );
+                    }
 
                     // 每次重新導向都重新檢查網址
                     currentUri = validatePublicUrl(
@@ -147,6 +207,60 @@ public class HTMLHandler {
 
             throw e;
         }
+    }
+
+    // 依連結文字或網址判斷是否和獎學金有關
+    private boolean isScholarshipLink(String linkHtml, String href) {
+
+        String linkText = extractText(linkHtml == null ? "" : linkHtml);
+
+        // 網址裡的中文通常是 %E7%8D%8E 這種格式，先轉回中文再比對
+        String decodedHref;
+        try {
+            decodedHref = java.net.URLDecoder.decode(
+                    href, java.nio.charset.StandardCharsets.UTF_8
+            );
+        } catch (IllegalArgumentException e) {
+            decodedHref = href;
+        }
+
+        String target = (linkText + " " + decodedHref)
+                .toLowerCase(Locale.ROOT);
+
+        for (String word : SCHOLARSHIP_LINK_WORDS) {
+            if (target.contains(word)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // 伺服器若直接送出 UTF-8 中文，Java 會讀成亂碼，這裡還原回中文
+    private String fixEncoding(String text) {
+        byte[] bytes = text.getBytes(
+                java.nio.charset.StandardCharsets.ISO_8859_1
+        );
+        String decoded = new String(
+                bytes, java.nio.charset.StandardCharsets.UTF_8
+        );
+        // 還原失敗就保留原本的字串
+        return decoded.contains("\uFFFD") ? text : decoded;
+    }
+
+    // 把網址中的中文、空白等字元轉成 %E7%8D%8E 這種格式
+    private String encodeNonAscii(String text) {
+        StringBuilder sb = new StringBuilder();
+        for (byte b : text.getBytes(
+                java.nio.charset.StandardCharsets.UTF_8)) {
+            int c = b & 0xFF;
+            if (c > 0x20 && c < 0x7F) {
+                sb.append((char) c);
+            } else {
+                sb.append(String.format("%%%02X", c));
+            }
+        }
+        return sb.toString();
     }
 
     // 基本網址安全檢查
@@ -243,8 +357,16 @@ public class HTMLHandler {
 
         String text = html;
 
+        // 先移除 HTML 註解，避免殘留「-->」這類雜訊
+        text = text.replaceAll("(?s)<!--.*?-->", " ");
+
         text = text.replaceAll(
                 "(?is)<script\\b[^>]*>.*?</script>",
+                " "
+        );
+
+        text = text.replaceAll(
+                "(?is)<noscript\\b[^>]*>.*?</noscript>",
                 " "
         );
 
@@ -270,9 +392,67 @@ public class HTMLHandler {
         text = text.replace("&quot;", "\"");
         text = text.replace("&#39;", "'");
 
+        // 數字形式的特殊符號，例如 &#8211; → –、&#x4E2D; → 中
+        text = decodeNumericEntities(text);
+
         return text.replaceAll(
                 "\\s+", " "
         ).trim();
+    }
+
+    // 只取主要內容：去掉導覽列、頁首、頁尾、側欄（期中報告 Challenge 1 的做法）
+    public String extractMainText(String html) {
+
+        if (html == null || html.isEmpty()) {
+            return "";
+        }
+
+        String main = html
+                .replaceAll("(?s)<!--.*?-->", " ")
+                .replaceAll("(?is)<nav\\b[^>]*>.*?</nav>", " ")
+                .replaceAll("(?is)<header\\b[^>]*>.*?</header>", " ")
+                .replaceAll("(?is)<footer\\b[^>]*>.*?</footer>", " ")
+                .replaceAll("(?is)<aside\\b[^>]*>.*?</aside>", " ");
+
+        String text = extractText(main);
+
+        // 去掉之後幾乎沒有內容，代表網站結構特殊，改用完整內容
+        if (text.length() < 80) {
+            return extractText(html);
+        }
+
+        return text;
+    }
+
+    private String decodeNumericEntities(String text) {
+
+        Matcher matcher = Pattern
+                .compile("&#(x[0-9a-fA-F]+|[0-9]+);")
+                .matcher(text);
+
+        StringBuilder sb = new StringBuilder();
+
+        while (matcher.find()) {
+
+            String code = matcher.group(1);
+            String replacement;
+
+            try {
+                int value = code.startsWith("x")
+                        ? Integer.parseInt(code.substring(1), 16)
+                        : Integer.parseInt(code);
+                replacement = new String(Character.toChars(value));
+            } catch (IllegalArgumentException e) {
+                replacement = matcher.group();
+            }
+
+            matcher.appendReplacement(
+                    sb, Matcher.quoteReplacement(replacement)
+            );
+        }
+
+        matcher.appendTail(sb);
+        return sb.toString();
     }
 
     // 擷取網頁標題
@@ -291,7 +471,8 @@ public class HTMLHandler {
         Matcher matcher = pattern.matcher(html);
 
         if (matcher.find()) {
-            return matcher.group(1).trim();
+            // 標題也要轉換 &#8211; 這類符號
+            return extractText(matcher.group(1));
         }
 
         return "";
@@ -324,9 +505,11 @@ public class HTMLHandler {
                 return new ArrayList<>(links);
             }
 
+            // 同時抓出連結網址與連結文字
             Pattern pattern = Pattern.compile(
                     "(?is)<a\\b[^>]*?\\s+href\\s*=\\s*" +
-                    "(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))"
+                    "(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))" +
+                    "[^>]*>(.*?)</a>"
             );
 
             Matcher matcher = pattern.matcher(html);
@@ -352,10 +535,26 @@ public class HTMLHandler {
                 href = href.trim()
                         .replace("&amp;", "&");
 
+                // 只跟進和獎學金有關的連結（期中報告 Search Tricks 二）
+                // 例如「首頁」「新生專區」這類導覽連結會被略過
+                if (!isScholarshipLink(matcher.group(4), href)) {
+                    continue;
+                }
+
+                // 分享按鈕、RSS 這類連結不是內容頁面
+                String lowerHref = href.toLowerCase(Locale.ROOT);
+                if (lowerHref.contains("share=")
+                        || lowerHref.contains("sharer")
+                        || lowerHref.contains("/feed")
+                        || lowerHref.startsWith("mailto:")
+                        || lowerHref.startsWith("javascript:")) {
+                    continue;
+                }
+
                 try {
 
                     URI childUri = baseUri
-                            .resolve(href)
+                            .resolve(encodeNonAscii(href))
                             .normalize();
 
                     // 只收 HTTPS 子頁面

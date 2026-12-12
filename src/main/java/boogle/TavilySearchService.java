@@ -4,7 +4,6 @@ package boogle;
 import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -28,6 +27,9 @@ public class TavilySearchService {
     // 每次最多取得 10 筆候選網站
     private static final int MAX_RESULTS = 10;
 
+    // 兩個查詢合併後最多保留幾筆
+    private static final int MAX_TOTAL_RESULTS = 16;
+
     // 建立 Tavily 搜尋服務
     public TavilySearchService() {
 
@@ -41,10 +43,14 @@ public class TavilySearchService {
         restTemplate = new RestTemplate(factory);
     }
 
-    // 搜尋獎學金網站
-    public Map<String, String> search(String query) {
+    // 一筆搜尋結果：標題、網址，以及 Tavily 提供的內容摘要
+    public record Result(String title, String url, String content) {
+    }
 
-        Map<String, String> results =
+    // 搜尋獎學金網站（網址 → 搜尋結果）
+    public Map<String, Result> search(String query) {
+
+        Map<String, Result> results =
                 new LinkedHashMap<>();
 
         if (apiKey == null || apiKey.trim().isEmpty()) {
@@ -58,22 +64,61 @@ public class TavilySearchService {
             return results;
         }
 
-        String searchQuery = query.trim();
+        // 一般關鍵字自動補上獎學金（依語言補中文、日文、韓文或英文）
+        String searchQuery =
+                QueryNormalizer.withScholarshipWord(query.trim());
 
-        // 確認是否已包含獎學金相關關鍵字
-        String lowerQuery =
-                searchQuery.toLowerCase(Locale.ROOT);
+        // 查詢 1：一般搜尋
+        results.putAll(searchOnce(searchQuery, null));
 
-        boolean isScholarshipQuery =
-                searchQuery.contains("獎學金") ||
-                searchQuery.contains("獎助學金") ||
-                searchQuery.contains("助學金") ||
-                lowerQuery.contains("scholarship");
+        // 查詢 2（中文關鍵字）：只搜政府機關與學校網站（期中報告 Search Tricks 一：查詢擴展）
+        // 讓縣市政府、學校的正式公告比較容易出現在候選結果中
+        if ("獎學金".equals(
+                QueryNormalizer.scholarshipWordFor(query.trim()))) {
 
-        // 一般關鍵字自動補上獎學金
-        if (!isScholarshipQuery) {
-            searchQuery += " 獎學金";
+            try {
+
+                Map<String, Result> official = searchOnce(
+                        searchQuery + " 申請",
+                        List.of("gov.tw", "edu.tw")
+                );
+
+                for (Map.Entry<String, Result> entry
+                        : official.entrySet()) {
+
+                    if (results.size() >= MAX_TOTAL_RESULTS) {
+                        break;
+                    }
+
+                    // 網址重複的不加
+                    results.putIfAbsent(
+                            entry.getKey(), entry.getValue()
+                    );
+                }
+
+            } catch (RestClientException e) {
+
+                // 第二個查詢失敗時，只用第一個查詢的結果
+                System.err.println(
+                        "[Boogle] 官方網站查詢失敗，略過：" +
+                        e.getMessage()
+                );
+            }
         }
+
+        System.out.println(
+                "[Boogle] 合併後候選網站數量：" + results.size()
+        );
+
+        return results;
+    }
+
+    // 送出一次 Tavily 搜尋；includeDomains 為 null 時不限制網站
+    private Map<String, Result> searchOnce(
+            String searchQuery, List<String> includeDomains) {
+
+        Map<String, Result> results =
+                new LinkedHashMap<>();
 
         // Tavily API 網址
         String url = "https://api.tavily.com/search";
@@ -91,6 +136,11 @@ public class TavilySearchService {
         // 使用一般搜尋模式
         request.put("search_depth", "basic");
         request.put("topic", "general");
+
+        // 只搜尋指定網站（例如 gov.tw、edu.tw 與其子網域）
+        if (includeDomains != null && !includeDomains.isEmpty()) {
+            request.put("include_domains", includeDomains);
+        }
 
         // 不需要 Tavily 產生 AI 答案
         request.put("include_answer", false);
@@ -178,7 +228,12 @@ public class TavilySearchService {
 
             // 不再使用 Tavily score >= 0.5
             // 讓 Boogle 的 Scorer 自行評分
-            results.put(title, link);
+            // Tavily 會附上網頁內容摘要（PDF 也有），網頁讀不到時可以用
+            Object contentObject = result.get("content");
+            String content = contentObject == null
+                    ? "" : contentObject.toString().trim();
+
+            results.putIfAbsent(link, new Result(title, link, content));
         }
 
         // 顯示候選網站數量，方便測試
@@ -188,7 +243,8 @@ public class TavilySearchService {
 
         System.out.println(
                 "[Boogle] Tavily 候選網站數量：" +
-                results.size()
+                results.size() +
+                (includeDomains == null ? "" : "（只搜 " + includeDomains + "）")
         );
 
         return results;

@@ -11,6 +11,10 @@
     <title>Boogle Search</title>
 
     <style>
+        [hidden] {
+            display: none !important;
+        }
+
         body {
             font-family: Arial, sans-serif;
             background-color: #f8f9fa;
@@ -118,6 +122,105 @@
             color: #666;
             text-align: center;
         }
+
+        /* 相關子頁面 */
+        .children {
+            margin-top: 14px;
+            padding-left: 14px;
+            border-left: 3px solid #d2e3fc;
+        }
+
+        .children-title {
+            color: #666;
+            font-size: 13px;
+            margin-bottom: 6px;
+        }
+
+        .child {
+            margin-bottom: 8px;
+        }
+
+        .child a {
+            font-size: 15px;
+        }
+
+        .child-meta {
+            color: #666;
+            font-size: 12px;
+        }
+
+        /* 搜尋紀錄 */
+        .history {
+            max-width: 750px;
+            margin: -10px auto 10px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            font-size: 13px;
+            color: #666;
+        }
+
+        .history-item {
+            padding: 4px 12px;
+            background: white;
+            color: #1a0dab;
+            border: 1px solid #dadce0;
+            border-radius: 14px;
+            font-size: 13px;
+        }
+
+        .history-item:hover {
+            background: #e8f0fe;
+        }
+
+        .history-clear {
+            padding: 4px 8px;
+            background: none;
+            color: #666;
+            font-size: 12px;
+            text-decoration: underline;
+        }
+
+        .history-clear:hover {
+            background: none;
+            color: #d93025;
+        }
+
+        .loading {
+            text-align: center;
+            color: #666;
+        }
+
+        /* 分數明細 */
+        .breakdown {
+            color: #888;
+            font-size: 12px;
+            margin: -4px 0 10px;
+        }
+
+        /* Google 比較連結 */
+        .compare {
+            font-size: 14px;
+            margin: -6px 0 18px;
+        }
+
+        .compare a {
+            color: #1a0dab;
+        }
+
+        /* 其他來源 */
+        .sources {
+            margin-top: 10px;
+            font-size: 12px;
+            color: #666;
+        }
+
+        .sources a {
+            font-size: 12px !important;
+            color: #188038 !important;
+        }
     </style>
 </head>
 
@@ -125,17 +228,25 @@
 
     <h1>Boogle</h1>
 
-    <form action="/search" method="get">
+    <form id="search-form" action="/search" method="get">
 
         <input type="text"
+               id="search-input"
                name="query"
                th:value="${query}"
                placeholder="輸入獎學金搜尋關鍵字"
+               maxlength="100"
                required>
 
-        <button type="submit">搜尋</button>
+        <button type="submit" id="search-button">搜尋</button>
 
     </form>
+
+    <!-- 搜尋紀錄（存在使用者自己的瀏覽器裡） -->
+    <div class="history" id="history" hidden></div>
+
+    <!-- 搜尋中提示 -->
+    <p class="loading" id="loading" hidden>搜尋中，正在讀取各網站內容，請稍候…</p>
 
     <!-- 搜尋錯誤 -->
     <p class="error"
@@ -148,6 +259,22 @@
          th:if="${results != null}">
 
         <h2>搜尋結果</h2>
+
+        <!-- 沒有完全符合關鍵字時的提示 -->
+        <p class="empty"
+           th:if="${relaxedNotice != null}"
+           th:text="${relaxedNotice}">
+        </p>
+
+        <!-- 用同樣的關鍵字到 Google 搜尋，方便比較 -->
+        <p class="compare" th:if="${googleQuery != null}">
+            想比較看看？
+            <a th:href="@{https://www.google.com/search(q=${googleQuery})}"
+               target="_blank"
+               rel="noopener noreferrer">
+                用 Google 搜尋「<span th:text="${googleQuery}">日本 獎學金</span>」
+            </a>
+        </p>
 
         <!-- 沒有結果 -->
         <p class="empty"
@@ -169,6 +296,19 @@
                 <span class="score"
                       th:text="${#numbers.formatDecimal(item.score, 1, 4)}">
                     0.0000
+                </span>
+            </div>
+
+            <!-- 分數明細：T × R × V × C × Q -->
+            <div class="breakdown">
+                T <span th:text="${#numbers.formatDecimal(item.topicScore, 1, 2)}">1.00</span>
+                × R <span th:text="${#numbers.formatDecimal(item.relevanceScore, 1, 2)}">1.00</span>
+                × V <span th:text="${#numbers.formatDecimal(item.validityScore, 1, 2)}">1.00</span>
+                × C <span th:text="${#numbers.formatDecimal(item.credibilityScore, 1, 2)}">1.00</span>
+                × Q <span th:text="${#numbers.formatDecimal(item.qualityScore, 1, 2)}">1.00</span>
+                <span th:if="${item.includesChildScore}">（含子頁面 20%）</span>
+                <span th:if="${item.sourceBonus > 1}">
+                    × 來源加成 <span th:text="${#numbers.formatDecimal(item.sourceBonus, 1, 2)}">1.05</span>
                 </span>
             </div>
 
@@ -218,9 +358,133 @@
 
             </div>
 
+            <!-- 其他也提到這筆獎學金的網站 -->
+            <div class="sources"
+                 th:if="${item.otherSources != null and !item.otherSources.isEmpty()}">
+                另有 <span th:text="${item.otherSources.size()}">1</span> 個網站也提到這筆獎學金：
+                <div th:each="source : ${item.otherSources}">
+                    <a th:href="${source}"
+                       th:text="${source}"
+                       target="_blank"
+                       rel="noopener noreferrer">網址</a>
+                </div>
+            </div>
+
+            <!-- 相關子頁面 -->
+            <div class="children"
+                 th:if="${item.children != null and !item.children.isEmpty()}">
+
+                <div class="children-title">相關子頁面</div>
+
+                <div class="child" th:each="child : ${item.children}">
+
+                    <a th:href="${child.url}"
+                       th:text="${child.title}"
+                       target="_blank"
+                       rel="noopener noreferrer">
+                        子頁面標題
+                    </a>
+
+                    <div class="child-meta">
+                        評分：
+                        <span th:text="${#numbers.formatDecimal(child.score, 1, 4)}">0.0000</span>
+                        <span th:if="${child.deadline != null and !child.deadline.isEmpty()}">
+                            ｜截止：<span th:text="${child.deadline}">未提供</span>
+                        </span>
+                    </div>
+
+                </div>
+
+            </div>
+
         </div>
 
     </div>
+
+    <script>
+        // 搜尋紀錄：存在瀏覽器的 localStorage，最多保留 8 筆
+        const HISTORY_KEY = "boogleHistory";
+        const MAX_HISTORY = 8;
+
+        const form = document.getElementById("search-form");
+        const input = document.getElementById("search-input");
+        const historyBox = document.getElementById("history");
+
+        function loadHistory() {
+            try {
+                const list = JSON.parse(localStorage.getItem(HISTORY_KEY));
+                return Array.isArray(list) ? list : [];
+            } catch (e) {
+                return [];
+            }
+        }
+
+        function saveHistory(list) {
+            try {
+                localStorage.setItem(HISTORY_KEY, JSON.stringify(list));
+            } catch (e) {
+                // 瀏覽器不允許儲存時就不記錄
+            }
+        }
+
+        function addHistory(query) {
+            const text = query.trim();
+            if (!text) {
+                return;
+            }
+            // 移除重複的，再放到最前面
+            const list = loadHistory().filter(item => item !== text);
+            list.unshift(text);
+            saveHistory(list.slice(0, MAX_HISTORY));
+        }
+
+        function renderHistory() {
+            const list = loadHistory();
+            historyBox.innerHTML = "";
+
+            if (list.length === 0) {
+                historyBox.hidden = true;
+                return;
+            }
+
+            const label = document.createElement("span");
+            label.textContent = "最近搜尋：";
+            historyBox.appendChild(label);
+
+            list.forEach(query => {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className = "history-item";
+                button.textContent = query;
+                button.addEventListener("click", () => {
+                    input.value = query;
+                    form.requestSubmit();
+                });
+                historyBox.appendChild(button);
+            });
+
+            const clear = document.createElement("button");
+            clear.type = "button";
+            clear.className = "history-clear";
+            clear.textContent = "清除紀錄";
+            clear.addEventListener("click", () => {
+                saveHistory([]);
+                renderHistory();
+            });
+            historyBox.appendChild(clear);
+
+            historyBox.hidden = false;
+        }
+
+        form.addEventListener("submit", () => {
+            addHistory(input.value);
+            // 顯示搜尋中提示，避免使用者以為當機
+            document.getElementById("loading").hidden = false;
+            document.getElementById("search-button").disabled = true;
+        });
+
+        renderHistory();
+    </script>
 
 </body>
 </html>

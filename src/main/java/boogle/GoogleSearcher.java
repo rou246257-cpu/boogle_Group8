@@ -1,4 +1,3 @@
-
 package boogle;
 
 import java.util.ArrayList;
@@ -27,17 +26,17 @@ public class GoogleSearcher {
         }
 
         // 呼叫原本的 Tavily API
-        Map<String, String> results =
+        Map<String, TavilySearchService.Result> results =
                 tavilySearchService.search(keyword);
 
         // 將搜尋結果轉換成 Scholarship
-        for (Map.Entry<String, String> entry : results.entrySet()) {
-
-            String title = entry.getKey();
-            String url = entry.getValue();
+        for (TavilySearchService.Result result : results.values()) {
 
             Scholarship scholarship =
-                    new Scholarship(title, url);
+                    new Scholarship(result.title(), result.url());
+
+            // 先放 Tavily 的摘要；讀到網頁後會換成網頁內容
+            scholarship.setDescription(result.content());
 
             scholarships.add(scholarship);
         }
