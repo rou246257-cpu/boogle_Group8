@@ -1,417 +1,627 @@
 
 <!DOCTYPE html>
-<html lang="zh-TW"
-      xmlns:th="http://www.thymeleaf.org">
-
+<html lang="zh-TW" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1.0">
-
-    <title>Boogle Search</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ScholarGo｜獎學金搜尋引擎</title>
 
     <style>
-
-        [hidden] {
-            display: none !important;
+        :root {
+            --navy: #10254b;
+            --blue: #2563eb;
+            --light-blue: #edf4ff;
+            --background: #f4f7fc;
+            --white: #ffffff;
+            --text: #24334b;
+            --muted: #64748b;
+            --border: #dce4f0;
         }
 
-        * {
-            box-sizing: border-box;
-        }
+        * { box-sizing: border-box; }
+
+        [hidden] { display: none !important; }
 
         body {
-            font-family: Arial, sans-serif;
-            background-color: #f8f9fa;
             margin: 0;
-            padding: 55px 20px;
-            color: #202124;
-        }
-
-        h1 {
-            font-size: 52px;
-            color: #4285f4;
-            text-align: center;
-            margin-bottom: 8px;
-        }
-
-        .subtitle {
-            text-align: center;
-            color: #70757a;
-            font-size: 14px;
-            margin-bottom: 28px;
-        }
-
-        form {
-            display: flex;
-            justify-content: center;
-            gap: 8px;
-            margin: 25px auto;
-            max-width: 750px;
-        }
-
-        #search-input {
-            width: 480px;
-            min-width: 0;
-            max-width: 75%;
-            padding: 14px 20px;
-            border: 1px solid #dadce0;
-            border-radius: 25px;
-            font-size: 15px;
-            outline: none;
-            background: white;
-        }
-
-        #search-input:focus {
-            border-color: #4285f4;
-            box-shadow: 0 0 0 3px #e8f0fe;
-        }
-
-        button {
-            padding: 12px 22px;
-            background-color: #4285f4;
-            color: white;
-            border: none;
-            border-radius: 20px;
-            cursor: pointer;
-            font-size: 14px;
-        }
-
-        button:hover {
-            background-color: #3367d6;
-        }
-
-        button:disabled {
-            opacity: 0.6;
-            cursor: wait;
-        }
-
-        .toolbar {
-            display: flex;
-            flex-wrap: wrap;
-            justify-content: center;
-            gap: 10px;
-            margin: 20px auto;
-        }
-
-        .toolbar-button {
-            background: white;
-            color: #1967d2;
-            border: 1px solid #dadce0;
-            padding: 9px 16px;
-        }
-
-        .toolbar-button:hover {
-            background: #e8f0fe;
-        }
-
-        .results {
-            max-width: 850px;
-            margin: 35px auto;
-        }
-
-        .result {
-            background: white;
-            padding: 22px;
-            margin-bottom: 16px;
-            border-radius: 12px;
-            border: 1px solid #e5e7eb;
-            overflow-wrap: anywhere;
-        }
-
-        .result:hover {
-            border-color: #c5d7f5;
-        }
-
-        .result a {
-            color: #1a0dab;
-            font-size: 18px;
-            text-decoration: none;
-        }
-
-        .result a:hover {
-            text-decoration: underline;
-        }
-
-        .result p {
-            color: #555;
-            font-size: 14px;
+            background: var(--background);
+            color: var(--text);
+            font-family: "Segoe UI", "Microsoft JhengHei", sans-serif;
             line-height: 1.7;
         }
 
-        .url {
-            color: #188038 !important;
-            font-size: 12px !important;
+        button, input { font: inherit; }
+
+        button { cursor: pointer; }
+
+        button:disabled {
+            opacity: .65;
+            cursor: wait;
         }
 
-        .rank {
-            color: #666;
+        a {
+            color: #1d4ed8;
+            text-decoration: none;
+        }
+
+        a:hover { text-decoration: underline; }
+
+        button:focus-visible,
+        input:focus-visible,
+        a:focus-visible {
+            outline: 3px solid #60a5fa;
+            outline-offset: 3px;
+        }
+
+        /* 導覽列 */
+
+        .navbar {
+            background: var(--navy);
+            color: white;
+            border-bottom: 1px solid #ffffff20;
+        }
+
+        .nav-inner {
+            max-width: 1200px;
+            margin: auto;
+            min-height: 76px;
+            padding: 16px 28px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 20px;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            color: white;
+            font-size: 26px;
+            font-weight: 800;
+            letter-spacing: -1px;
+        }
+
+        .brand:hover { text-decoration: none; }
+
+        .brand-icon {
+            display: grid;
+            place-items: center;
+            width: 43px;
+            height: 43px;
+            background: #2563eb;
+            border-radius: 13px;
+            font-size: 23px;
+        }
+
+        .brand-go { color: #93c5fd; }
+
+        .nav-actions {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .toolbar-button {
+            color: white;
+            background: #ffffff0d;
+            border: 1px solid #ffffff35;
+            border-radius: 9px;
+            padding: 9px 15px;
+            font-size: 14px;
+        }
+
+        .toolbar-button:hover {
+            background: #ffffff20;
+        }
+
+        /* 首頁主視覺 */
+
+        .hero {
+            background: linear-gradient(
+                125deg, #10254b, #173c77
+            );
+            color: white;
+            padding: 64px 24px 52px;
+        }
+
+        .hero-inner {
+            max-width: 980px;
+            margin: auto;
+            text-align: center;
+        }
+
+        .hero h1 {
+            margin: 0 0 16px;
+            font-size: clamp(36px, 6vw, 62px);
+            line-height: 1.2;
+            letter-spacing: -1.8px;
+        }
+
+        .hero h1 span { color: #93c5fd; }
+
+        .hero-description {
+            color: #dbeafe;
+            margin: 0 0 30px;
+            font-size: 17px;
+        }
+
+        .hero.compact {
+            padding-top: 30px;
+            padding-bottom: 26px;
+        }
+
+        .hero.compact h1 {
+            font-size: 32px;
+            margin-bottom: 20px;
+        }
+
+        .hero.compact .hero-description {
+            display: none;
+        }
+
+        /* 搜尋框 */
+
+        #search-form {
+            display: flex;
+            max-width: 760px;
+            margin: 0 auto;
+            padding: 7px;
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 12px 30px #00000022;
+            gap: 7px;
+        }
+
+        #search-input {
+            flex: 1;
+            width: 100%;
+            min-width: 0;
+            border: none;
+            padding: 14px 17px;
+            font-size: 16px;
+            background: white;
+            border-radius: 10px;
+            color: var(--text);
+        }
+
+        #search-button {
+            background: var(--blue);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            padding: 12px 29px;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+
+        #search-button:hover {
+            background: #1d4ed8;
+        }
+
+        /* 熱門搜尋 */
+
+        .popular-searches {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 9px;
+            margin-top: 24px;
+        }
+
+        .popular-label {
+            color: #bfdbfe;
+            font-size: 14px;
+        }
+
+        .quick-search {
+            background: #ffffff10;
+            border: 1px solid #ffffff35;
+            color: white;
+            border-radius: 30px;
+            padding: 7px 14px;
             font-size: 13px;
-            margin-bottom: 10px;
         }
 
-        .score {
-            color: #1967d2;
-            font-weight: bold;
+        .quick-search:hover {
+            background: #ffffff25;
         }
 
-        .result-top {
+        /* 主要內容 */
+
+        .container {
+            max-width: 1060px;
+            margin: auto;
+            padding: 28px 24px 60px;
+            min-height: 240px;
+        }
+
+        .history {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+            color: var(--muted);
+            font-size: 13px;
+            margin-bottom: 25px;
+        }
+
+        .history-item, .history-clear {
+            border: 1px solid var(--border);
+            background: white;
+            color: #334155;
+            border-radius: 24px;
+            padding: 5px 12px;
+        }
+
+        .history-item:hover {
+            background: var(--light-blue);
+        }
+
+        .history-clear {
+            color: var(--muted);
+            border: none;
+            background: transparent;
+        }
+
+        /* 首頁功能區 */
+
+        .welcome {
+            text-align: center;
+            padding: 24px 0;
+        }
+
+        .welcome h2 {
+            color: var(--navy);
+            font-size: 27px;
+            margin-bottom: 8px;
+        }
+
+        .features {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 18px;
+            margin-top: 26px;
+            text-align: left;
+        }
+
+        .feature {
+            background: white;
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 27px;
+        }
+
+        .feature-icon {
+            width: 48px;
+            height: 48px;
+            display: grid;
+            place-items: center;
+            background: var(--light-blue);
+            border-radius: 13px;
+            font-size: 24px;
+            margin-bottom: 16px;
+        }
+
+        .feature h3 {
+            margin: 0 0 7px;
+            color: var(--navy);
+            font-size: 18px;
+        }
+
+        .feature p {
+            margin: 0;
+            color: var(--muted);
+            font-size: 14px;
+        }
+
+        /* 搜尋結果標題與篩選 */
+
+        .results-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 15px;
+            flex-wrap: wrap;
+            margin-bottom: 20px;
+        }
+
+        .results-header h2 {
+            margin: 0 0 4px;
+            font-size: 27px;
+            color: var(--navy);
+        }
+
+        .search-summary {
+            color: var(--muted);
+            font-size: 14px;
+        }
+
+        .search-summary strong {
+            color: var(--blue);
+        }
+
+        .compare {
+            font-size: 13px;
+            color: var(--muted);
+            margin: 0;
+        }
+
+        .compare a {
+            display: inline-block;
+            background: white;
+            padding: 9px 14px;
+            border: 1px solid var(--border);
+            border-radius: 9px;
+        }
+
+        .filter-bar {
             display: flex;
             justify-content: space-between;
             align-items: center;
             gap: 12px;
-            flex-wrap: wrap;
-        }
-
-        .details {
-            margin-top: 12px;
-            padding: 14px;
-            background: #f8f9fa;
-            border-radius: 8px;
-            font-size: 13px;
-            line-height: 1.9;
-        }
-
-        .error {
-            max-width: 750px;
-            margin: 20px auto;
-            color: #d93025;
-            text-align: center;
-        }
-
-        .empty {
-            color: #666;
-            text-align: center;
-            line-height: 1.7;
-        }
-
-        .children {
-            margin-top: 16px;
-            padding-left: 14px;
-            border-left: 3px solid #d2e3fc;
-        }
-
-        .children-title {
-            color: #666;
-            font-size: 13px;
-            margin-bottom: 8px;
-            font-weight: bold;
-        }
-
-        .child {
-            margin-bottom: 12px;
-        }
-
-        .child a {
-            font-size: 15px;
-        }
-
-        .child-meta {
-            color: #666;
-            font-size: 12px;
-            margin-top: 4px;
-        }
-
-        .history {
-            max-width: 850px;
-            margin: -8px auto 12px;
-            display: flex;
-            flex-wrap: wrap;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-            font-size: 13px;
-            color: #666;
-        }
-
-        .history-item {
-            padding: 5px 12px;
             background: white;
-            color: #1a0dab;
-            border: 1px solid #dadce0;
-            border-radius: 14px;
-            font-size: 13px;
-        }
-
-        .history-item:hover {
-            background: #e8f0fe;
-        }
-
-        .history-clear {
-            padding: 4px 8px;
-            background: none;
-            color: #666;
-            font-size: 12px;
-            text-decoration: underline;
-        }
-
-        .history-clear:hover {
-            background: none;
-            color: #d93025;
-        }
-
-        .loading {
-            text-align: center;
-            color: #666;
-        }
-
-        .breakdown {
-            color: #888;
-            font-size: 12px;
-            margin: 0 0 12px;
-            line-height: 1.7;
-        }
-
-        .compare {
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            margin-bottom: 17px;
+            padding: 13px 20px;
             font-size: 14px;
-            margin: 10px 0 18px;
         }
 
-        .compare a {
-            color: #1a0dab;
+        .filter-bar label { cursor: pointer; }
+
+        input[type="checkbox"] {
+            accent-color: var(--blue);
         }
 
-        .sources {
-            margin-top: 10px;
-            font-size: 12px;
-            color: #666;
-        }
+        .visible-count { color: var(--muted); }
 
-        .sources a {
-            font-size: 12px !important;
-            color: #188038 !important;
-        }
+        /* 搜尋結果卡片 */
 
-        /* 搜尋耗時 */
-
-        .search-summary {
-            color: #70757a;
-            font-size: 14px;
-            margin: 8px 0 18px;
-        }
-
-        .search-time {
-            color: #188038;
-            font-weight: bold;
-        }
-
-        /* 篩選功能 */
-
-        .filter-bar {
-            display: flex;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 15px;
+        .result {
             background: white;
-            padding: 14px 16px;
-            border: 1px solid #e5e7eb;
-            border-radius: 10px;
+            border: 1px solid var(--border);
+            border-radius: 17px;
+            padding: 24px 28px;
             margin-bottom: 18px;
-            font-size: 14px;
+            box-shadow: 0 4px 15px #10254b06;
+            transition: border-color .2s, box-shadow .2s;
         }
 
-        .filter-bar label {
-            cursor: pointer;
+        .result:hover {
+            border-color: #a6c3ed;
+            box-shadow: 0 6px 20px #10254b0e;
         }
 
-        .filter-bar input {
-            accent-color: #4285f4;
+        .result-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 17px;
         }
 
-        .visible-count {
-            color: #666;
+        .rank {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 12px;
             font-size: 13px;
+            color: var(--muted);
         }
 
-        /* 收藏功能 */
+        .rank-number {
+            color: var(--navy);
+            background: var(--light-blue);
+            border-radius: 8px;
+            font-weight: 700;
+            padding: 5px 12px;
+        }
+
+        .score {
+            color: #1d4ed8;
+            font-size: 16px;
+            font-weight: 800;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .visited-badge {
+            background: #f1f5f9;
+            color: #64748b;
+            border-radius: 6px;
+            padding: 2px 8px;
+            font-size: 11px;
+        }
 
         .favorite-button {
-            padding: 6px 12px;
             background: white;
-            color: #666;
-            border: 1px solid #dadce0;
-            border-radius: 15px;
+            border: 1px solid var(--border);
+            color: var(--muted);
+            padding: 7px 13px;
+            border-radius: 9px;
             font-size: 13px;
         }
 
         .favorite-button:hover {
-            background: #fff8e1;
-            color: #b06000;
+            border-color: var(--blue);
+            color: var(--blue);
         }
 
         .favorite-button.saved {
-            color: #b06000;
-            background: #fff8e1;
-            border-color: #f4b400;
+            color: #a16207;
+            background: #fffbeb;
+            border-color: #f4d58a;
         }
 
-        /* 已瀏覽標記 */
+        .result-title {
+            display: block;
+            font-size: 22px;
+            color: #163e83;
+            font-weight: 700;
+            line-height: 1.45;
+            overflow-wrap: anywhere;
+        }
 
-        .visited-badge {
-            display: inline-block;
-            background: #f1f3f4;
-            color: #5f6368;
-            padding: 4px 9px;
-            border-radius: 12px;
+        .url {
+            margin: 6px 0 15px;
+            color: var(--muted);
             font-size: 12px;
-            margin-left: 6px;
+            overflow-wrap: anywhere;
+        }
+
+        .description {
+            font-size: 14px;
+            color: #475569;
+            margin: 0 0 20px;
+            overflow-wrap: anywhere;
+        }
+
+        /* 獎學金詳細資料 */
+
+        .details {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin-top: 17px;
+        }
+
+        .detail-box {
+            background: #f6f8fc;
+            border: 1px solid #e8edf5;
+            border-radius: 12px;
+            padding: 14px 16px;
+            overflow-wrap: anywhere;
+        }
+
+        .detail-label {
+            display: block;
+            color: var(--muted);
+            font-size: 12px;
+            margin-bottom: 5px;
+            font-weight: 600;
+        }
+
+        .detail-value {
+            color: var(--navy);
+            font-size: 15px;
+            font-weight: 600;
+        }
+
+        .amount-value { color: #1d4ed8; }
+
+        .eligibility-box {
+            grid-column: 1 / -1;
+        }
+
+        .eligibility-box .detail-value {
+            font-weight: 400;
+            font-size: 14px;
+            color: #475569;
         }
 
         .expired-text {
-            color: #d93025;
-            font-weight: bold;
+            color: #b91c1c !important;
         }
 
-        /* 瀏覽紀錄及收藏面板 */
+        /* 五因素評分 */
+
+        .score-section {
+            margin-top: 20px;
+            padding-top: 16px;
+            border-top: 1px solid #edf0f5;
+        }
+
+        .score-heading {
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--muted);
+            margin-bottom: 10px;
+        }
+
+        .breakdown {
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            gap: 8px;
+        }
+
+        .factor {
+            padding: 10px 5px;
+            text-align: center;
+            border: 1px solid #e4eaf4;
+            border-radius: 9px;
+        }
+
+        .factor-label {
+            display: block;
+            color: var(--muted);
+            font-size: 11px;
+        }
+
+        .factor strong {
+            display: block;
+            color: var(--navy);
+            font-size: 17px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .score-note {
+            margin-top: 8px;
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        /* 子頁面、其他來源 */
+
+        .children, .sources {
+            margin-top: 20px;
+            padding-top: 16px;
+            border-top: 1px solid var(--border);
+            font-size: 13px;
+        }
+
+        .children-title {
+            color: var(--navy);
+            font-weight: 700;
+            margin-bottom: 10px;
+        }
+
+        .child {
+            padding: 8px 0 8px 14px;
+            border-left: 2px solid #bfdbfe;
+        }
+
+        .child-meta {
+            font-size: 12px;
+            color: var(--muted);
+        }
+
+        .tracked-link {
+            overflow-wrap: anywhere;
+        }
+
+        /* 收藏與瀏覽紀錄 */
 
         .saved-panel {
-            max-width: 850px;
-            margin: 20px auto;
-            padding: 22px;
             background: white;
-            border: 1px solid #dadce0;
-            border-radius: 12px;
+            border: 1px solid var(--border);
+            border-radius: 15px;
+            padding: 24px;
+            margin-bottom: 24px;
         }
 
         .panel-header {
             display: flex;
-            justify-content: space-between;
             align-items: center;
-            flex-wrap: wrap;
+            justify-content: space-between;
             gap: 10px;
-            margin-bottom: 15px;
+            flex-wrap: wrap;
         }
 
         .panel-header h2 {
-            font-size: 20px;
-            margin: 0;
-        }
-
-        .panel-item {
-            padding: 14px 0;
-            border-bottom: 1px solid #eee;
-            overflow-wrap: anywhere;
-        }
-
-        .panel-item:last-child {
-            border-bottom: none;
-        }
-
-        .panel-item a {
-            color: #1a0dab;
-            text-decoration: none;
-            font-size: 15px;
-        }
-
-        .panel-item a:hover {
-            text-decoration: underline;
-        }
-
-        .panel-meta {
-            font-size: 12px;
-            color: #777;
-            margin-top: 6px;
-            line-height: 1.6;
+            color: var(--navy);
+            margin: 0 0 12px;
         }
 
         .panel-actions {
@@ -419,496 +629,700 @@
             gap: 8px;
         }
 
-        .small-button {
-            background: #f1f3f4;
-            color: #5f6368;
-            padding: 7px 12px;
+        .small-button, .remove-button {
+            background: white;
+            border: 1px solid var(--border);
+            color: var(--muted);
+            border-radius: 8px;
+            padding: 6px 12px;
             font-size: 12px;
         }
 
-        .small-button:hover {
-            background: #e8eaed;
+        .small-button:hover, .remove-button:hover {
+            background: #edf4ff;
         }
 
-        .remove-button {
-            margin-top: 8px;
-            background: none;
-            color: #d93025;
-            padding: 4px 0;
+        .panel-item {
+            padding: 16px 0;
+            border-top: 1px solid var(--border);
+            overflow-wrap: anywhere;
+        }
+
+        .panel-item a {
+            font-weight: 600;
+        }
+
+        .panel-meta, .storage-note {
+            color: var(--muted);
             font-size: 12px;
+            margin: 6px 0;
         }
 
-        .remove-button:hover {
-            background: none;
-            text-decoration: underline;
-        }
+        /* 狀態提示 */
 
-        .storage-note {
+        .empty, .error, .loading {
+            border-radius: 12px;
+            padding: 18px;
+            background: white;
+            border: 1px solid var(--border);
+            margin: 15px 0;
             text-align: center;
-            color: #777;
-            font-size: 12px;
-            margin-top: 12px;
         }
 
-        @media (max-width: 600px) {
+        .error {
+            background: #fff1f2;
+            color: #b91c1c;
+            border-color: #fecdd3;
+        }
 
-            body {
-                padding: 25px 12px;
+        .loading {
+            color: #1d4ed8;
+            background: var(--light-blue);
+        }
+
+        .spinner {
+            display: inline-block;
+            width: 17px;
+            height: 17px;
+            border: 2px solid #bfdbfe;
+            border-top-color: var(--blue);
+            border-radius: 50%;
+            animation: spin .8s linear infinite;
+            vertical-align: middle;
+            margin-right: 8px;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* 頁尾 */
+
+        footer {
+            padding: 28px 20px;
+            background: var(--navy);
+            text-align: center;
+            color: #bfdbfe;
+            font-size: 12px;
+        }
+
+        .footer-brand {
+            color: white;
+            font-weight: 800;
+            font-size: 18px;
+            margin-bottom: 7px;
+        }
+
+        /* 手機版 */
+
+        @media (max-width: 650px) {
+            .nav-inner {
+                padding: 15px;
+                flex-wrap: wrap;
+                gap: 12px;
             }
 
-            h1 {
-                font-size: 44px;
+            .brand { font-size: 23px; }
+
+            .toolbar-button {
+                padding: 6px 10px;
+                font-size: 12px;
+            }
+
+            .hero {
+                padding: 42px 15px;
+            }
+
+            .hero-description {
+                font-size: 14px;
             }
 
             #search-input {
-                flex: 1;
-                max-width: none;
+                padding: 10px;
+                font-size: 14px;
+            }
+
+            #search-button {
+                padding: 10px 16px;
+            }
+
+            .container {
+                padding: 20px 14px 40px;
+            }
+
+            .features {
+                grid-template-columns: 1fr;
             }
 
             .result {
-                padding: 16px;
+                padding: 19px;
             }
 
-            .toolbar {
-                gap: 6px;
+            .result-title {
+                font-size: 19px;
             }
 
-            .toolbar-button {
-                padding: 8px 12px;
+            .details {
+                grid-template-columns: 1fr;
+            }
+
+            .breakdown {
+                gap: 4px;
+            }
+
+            .factor-label {
+                font-size: 10px;
+            }
+
+            .factor strong {
+                font-size: 15px;
+            }
+
+            .filter-bar {
+                padding: 12px;
                 font-size: 12px;
             }
         }
 
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation: none !important;
+                transition: none !important;
+            }
+        }
     </style>
 </head>
 
 <body>
 
-    <h1>Boogle</h1>
+    <!-- 導覽列 -->
 
-    <p class="subtitle">
-        專為學生設計的獎學金搜尋引擎
-    </p>
+    <header class="navbar">
+        <div class="nav-inner">
 
-    <!-- 搜尋框 -->
+            <a href="/" class="brand">
+                <span class="brand-icon" aria-hidden="true">🎓</span>
+                <span>Scholar<span class="brand-go">Go</span></span>
+            </a>
 
-    <form id="search-form"
-          action="/search"
-          method="get">
-
-        <input type="text"
-               id="search-input"
-               name="query"
-               th:value="${query}"
-               placeholder="輸入獎學金搜尋關鍵字"
-               maxlength="100"
-               required>
-
-        <button type="submit"
-                id="search-button">
-            搜尋
-        </button>
-
-    </form>
-
-    <!-- 搜尋紀錄 -->
-
-    <div class="history"
-         id="history"
-         hidden>
-    </div>
-
-    <!-- 功能選單 -->
-
-    <div class="toolbar">
-
-        <button type="button"
-                class="toolbar-button"
-                id="open-browsing">
-            🕒 瀏覽紀錄
-        </button>
-
-        <button type="button"
-                class="toolbar-button"
-                id="open-favorites">
-            ☆ 我的收藏
-            (<span id="favorite-count">0</span>)
-        </button>
-
-    </div>
-
-    <!-- 瀏覽紀錄與收藏面板 -->
-
-    <section class="saved-panel"
-             id="saved-panel"
-             hidden>
-
-        <div class="panel-header">
-
-            <h2 id="panel-title">
-                瀏覽紀錄
-            </h2>
-
-            <div class="panel-actions">
-
+            <nav class="nav-actions">
                 <button type="button"
-                        class="small-button"
-                        id="clear-panel">
-                    清除全部
+                        class="toolbar-button"
+                        id="open-browsing">
+                    ◷ 瀏覽紀錄
                 </button>
 
                 <button type="button"
-                        class="small-button"
-                        id="close-panel">
-                    關閉
+                        class="toolbar-button"
+                        id="open-favorites">
+                    ☆ 我的收藏
+                    (<span id="favorite-count">0</span>)
+                </button>
+            </nav>
+
+        </div>
+    </header>
+
+    <!-- 首頁主視覺 -->
+
+    <section class="hero"
+             th:classappend="${results != null ? 'compact' : ''}">
+
+        <div class="hero-inner">
+
+            <h1>
+                Find your scholarship.<br>
+                <span>Shape your future.</span>
+            </h1>
+
+            <p class="hero-description">
+                探索適合你的獎學金，讓每一個學習夢想都有實現的機會。
+            </p>
+
+            <form id="search-form"
+                  action="/search"
+                  method="get">
+
+                <input type="text"
+                       id="search-input"
+                       name="query"
+                       th:value="${query}"
+                       aria-label="獎學金搜尋關鍵字"
+                       placeholder="搜尋學校、國家或獎學金名稱..."
+                       maxlength="100"
+                       required>
+
+                <button id="search-button"
+                        type="submit">
+                    搜尋
+                </button>
+
+            </form>
+
+            <div class="popular-searches">
+
+                <span class="popular-label">熱門搜尋</span>
+
+                <button class="quick-search"
+                        type="button"
+                        data-query="台灣獎學金">
+                    🇹🇼 台灣獎學金
+                </button>
+
+                <button class="quick-search"
+                        type="button"
+                        data-query="日本 MEXT 獎學金">
+                    🇯🇵 日本留學
+                </button>
+
+                <button class="quick-search"
+                        type="button"
+                        data-query="GKS 장학금">
+                    🇰🇷 韓國留學
+                </button>
+
+                <button class="quick-search"
+                        type="button"
+                        data-query="美國留學獎學金">
+                    🇺🇸 美國留學
+                </button>
+
+                <button class="quick-search"
+                        type="button"
+                        data-query="研究所獎學金">
+                    研究所獎學金
                 </button>
 
             </div>
 
         </div>
-
-        <div id="panel-list"></div>
-
-        <p class="storage-note">
-            紀錄僅儲存在目前使用的瀏覽器。
-        </p>
-
     </section>
 
-    <!-- 搜尋中提示 -->
+    <main class="container">
 
-    <p class="loading"
-       id="loading"
-       hidden>
-        搜尋中，正在讀取各網站內容，請稍候…
-    </p>
+        <!-- 最近搜尋 -->
 
-    <!-- 搜尋錯誤 -->
+        <div class="history"
+             id="history"
+             hidden>
+        </div>
 
-    <p class="error"
-       th:if="${error != null}"
-       th:text="${error}">
-    </p>
+        <!-- 收藏與瀏覽紀錄 -->
 
-    <!-- 成功搜尋的標記 -->
+        <section class="saved-panel"
+                 id="saved-panel"
+                 hidden>
 
-    <div id="successful-search"
-         th:if="${searchSuccessful == true}"
-         th:attr="data-query=${query}"
-         hidden>
-    </div>
+            <div class="panel-header">
 
-    <!-- 搜尋結果 -->
+                <h2 id="panel-title">瀏覽紀錄</h2>
 
-    <div class="results"
-         th:if="${results != null}">
+                <div class="panel-actions">
 
-        <h2>搜尋結果</h2>
+                    <button type="button"
+                            class="small-button"
+                            id="clear-panel">
+                        清除全部
+                    </button>
 
-        <!-- 搜尋筆數與耗時 -->
+                    <button type="button"
+                            class="small-button"
+                            id="close-panel">
+                        關閉
+                    </button>
 
-        <div class="search-summary"
-             th:if="${searchTime != null}">
+                </div>
 
-            共找到
+            </div>
 
-            <strong th:text="${resultCount}">
-                0
-            </strong>
+            <div id="panel-list"></div>
 
-            筆結果，搜尋耗時
+            <p class="storage-note">
+                紀錄僅儲存在目前使用的瀏覽器。
+            </p>
 
-            <span class="search-time"
-                  th:text="${searchTime}">
-                0.000
-            </span>
+        </section>
 
-            秒
+        <!-- 搜尋狀態 -->
 
-            （<span th:text="${searchTimeMs}">0</span> ms）
+        <div class="loading"
+             id="loading"
+             role="status"
+             hidden>
+
+            <span class="spinner"></span>
+            正在搜尋並分析獎學金資訊，請稍候…
 
         </div>
 
-        <!-- 沒有完全符合關鍵字的提示 -->
-
-        <p class="empty"
-           th:if="${relaxedNotice != null}"
-           th:text="${relaxedNotice}">
+        <p class="error"
+           th:if="${error != null}"
+           th:text="${error}">
         </p>
 
-        <!-- Google 比較 -->
-
-        <p class="compare"
-           th:if="${googleQuery != null}">
-
-            想比較看看？
-
-            <a th:href="@{https://www.google.com/search(q=${googleQuery})}"
-               target="_blank"
-               rel="noopener noreferrer">
-
-                用 Google 搜尋「<span th:text="${googleQuery}">日本獎學金</span>」
-
-            </a>
-
-        </p>
-
-        <!-- 沒有搜尋結果 -->
-
-        <p class="empty"
-           th:if="${results.isEmpty()}">
-
-            沒有找到符合條件的獎學金資料。
-
-        </p>
-
-        <!-- 篩選功能 -->
-
-        <div class="filter-bar"
-             th:if="${!results.isEmpty()}">
-
-            <label>
-
-                <input type="checkbox"
-                       id="hide-expired">
-
-                隱藏已截止獎學金
-
-            </label>
-
-            <span class="visible-count"
-                  id="visible-count">
-            </span>
-
+        <div id="successful-search"
+             th:if="${searchSuccessful == true}"
+             th:attr="data-query=${query}"
+             hidden>
         </div>
 
-        <p class="empty"
-           id="filter-empty"
-           hidden>
+        <!-- 首頁功能介紹 -->
 
-            目前沒有符合篩選條件的結果。
+        <section class="welcome"
+                 th:if="${results == null and error == null}">
 
-        </p>
+            <h2>找到屬於你的獎學金機會</h2>
 
-        <!-- 每筆搜尋結果 -->
+            <div class="features">
 
-        <div class="result"
-             th:each="item, stat : ${results}"
-             th:attr="data-url=${item.url},
-                      data-title=${item.title},
-                      data-deadline=${item.deadline}">
-
-            <div class="result-top">
-
-                <!-- 排名與分數 -->
-
-                <div class="rank">
-
-                    排名：
-
-                    <span th:text="${stat.count}">
-                        1
-                    </span>
-
-                    ｜評分：
-
-                    <span class="score"
-                          th:text="${#numbers.formatDecimal(item.score, 1, 4)}">
-                        0.0000
-                    </span>
-
-                    <span class="visited-badge"
-                          hidden>
-                        已瀏覽
-                    </span>
-
+                <div class="feature">
+                    <div class="feature-icon">🌐</div>
+                    <h3>跨國獎學金搜尋</h3>
+                    <p>支援中文、英文、日文及韓文關鍵字，探索不同國家與學校的獎助資訊。</p>
                 </div>
 
-                <!-- 收藏按鈕 -->
-
-                <button type="button"
-                        class="favorite-button"
-                        aria-pressed="false">
-                    ☆ 收藏
-                </button>
-
-            </div>
-
-            <!-- 五因素評分 -->
-
-            <div class="breakdown">
-
-                T <span th:text="${#numbers.formatDecimal(item.topicScore, 1, 2)}">1.00</span>
-
-                × R <span th:text="${#numbers.formatDecimal(item.relevanceScore, 1, 2)}">1.00</span>
-
-                × V <span th:text="${#numbers.formatDecimal(item.validityScore, 1, 2)}">1.00</span>
-
-                × C <span th:text="${#numbers.formatDecimal(item.credibilityScore, 1, 2)}">1.00</span>
-
-                × Q <span th:text="${#numbers.formatDecimal(item.qualityScore, 1, 2)}">1.00</span>
-
-                <span th:if="${item.includesChildScore}">
-                    （含子頁面 20%）
-                </span>
-
-                <span th:if="${item.sourceBonus > 1}">
-
-                    × 來源加成
-
-                    <span th:text="${#numbers.formatDecimal(item.sourceBonus, 1, 2)}">
-                        1.05
-                    </span>
-
-                </span>
-
-            </div>
-
-            <!-- 獎學金名稱 -->
-
-            <a class="tracked-link"
-               th:href="${item.url}"
-               th:text="${item.title}"
-               target="_blank"
-               rel="noopener noreferrer">
-
-                獎學金名稱
-
-            </a>
-
-            <!-- 網址 -->
-
-            <p class="url"
-               th:text="${item.url}">
-                網址
-            </p>
-
-            <!-- 描述 -->
-
-            <p th:if="${item.description != null and !item.description.isEmpty()}"
-               th:text="${item.description}">
-                獎學金介紹
-            </p>
-
-            <!-- 詳細資訊 -->
-
-            <div class="details">
-
-                <div>
-
-                    <strong>申請截止日期：</strong>
-
-                    <span class="deadline-value"
-                          th:text="${item.deadline != null and !item.deadline.isEmpty() ? item.deadline : '未提供'}">
-                        未提供
-                    </span>
-
+                <div class="feature">
+                    <div class="feature-icon">📊</div>
+                    <h3>多因素智慧排名</h3>
+                    <p>結合主題、相關性、時效性、可信度及資訊完整性進行搜尋結果排序。</p>
                 </div>
 
-                <div>
-
-                    <strong>申請資格：</strong>
-
-                    <span th:text="${item.eligibility != null and !item.eligibility.isEmpty() ? item.eligibility : '未提供'}">
-                        未提供
-                    </span>
-
-                </div>
-
-                <div>
-
-                    <strong>獎學金金額：</strong>
-
-                    <span th:text="${item.amount != null and !item.amount.isEmpty() ? item.amount : '未提供'}">
-                        未提供
-                    </span>
-
+                <div class="feature">
+                    <div class="feature-icon">☆</div>
+                    <h3>管理你的申請機會</h3>
+                    <p>查看申請資格、金額與截止日期，收藏感興趣的獎學金。</p>
                 </div>
 
             </div>
 
-            <!-- 其他來源 -->
+        </section>
 
-            <div class="sources"
-                 th:if="${item.otherSources != null and !item.otherSources.isEmpty()}">
+        <!-- 搜尋結果 -->
 
-                另有
+        <section class="results"
+                 th:if="${results != null}">
 
-                <span th:text="${item.otherSources.size()}">
-                    1
-                </span>
+            <div class="results-header">
 
-                個網站也提到這筆獎學金：
+                <div>
+                    <h2>搜尋結果</h2>
 
-                <div th:each="source : ${item.otherSources}">
+                    <div class="search-summary"
+                         th:if="${searchTime != null}">
 
-                    <a class="tracked-link"
-                       th:href="${source}"
-                       th:text="${source}"
+                        共找到
+                        <strong th:text="${resultCount}">0</strong>
+                        筆結果 · 耗時
+                        <strong th:text="${searchTime}">0.000</strong>
+                        秒
+                        （<span th:text="${searchTimeMs}">0</span> ms）
+
+                    </div>
+
+                </div>
+
+                <p class="compare"
+                   th:if="${googleQuery != null}">
+
+                    <a th:href="@{https://www.google.com/search(q=${googleQuery})}"
                        target="_blank"
                        rel="noopener noreferrer">
-                        網址
+                        與 Google 搜尋比較 ↗
                     </a>
 
-                </div>
+                </p>
 
             </div>
 
-            <!-- 相關子頁面 -->
+            <p class="empty"
+               th:if="${relaxedNotice != null}"
+               th:text="${relaxedNotice}">
+            </p>
 
-            <div class="children"
-                 th:if="${item.children != null and !item.children.isEmpty()}">
+            <div class="empty"
+                 th:if="${results.isEmpty()}">
 
-                <div class="children-title">
-                    相關子頁面
-                </div>
+                <strong>找不到符合條件的獎學金</strong>
 
-                <div class="child"
-                     th:each="child : ${item.children}">
+                <p>試試其他關鍵字、學校名稱或國家名稱。</p>
 
-                    <a class="tracked-link"
-                       th:href="${child.url}"
-                       th:text="${child.title}"
-                       target="_blank"
-                       rel="noopener noreferrer">
+            </div>
 
-                        子頁面標題
+            <div class="filter-bar"
+                 th:if="${!results.isEmpty()}">
 
-                    </a>
+                <label>
+                    <input type="checkbox" id="hide-expired">
+                    隱藏已截止獎學金
+                </label>
 
-                    <div class="child-meta">
+                <span class="visible-count"
+                      id="visible-count">
+                </span>
 
-                        評分：
+            </div>
 
-                        <span th:text="${#numbers.formatDecimal(child.score, 1, 4)}">
-                            0.0000
+            <p class="empty"
+               id="filter-empty"
+               hidden>
+                目前沒有符合篩選條件的結果。
+            </p>
+
+            <!-- 單筆搜尋結果 -->
+
+            <article class="result"
+                     th:each="item, stat : ${results}"
+                     th:attr="data-url=${item.url},
+                              data-title=${item.title},
+                              data-deadline=${item.deadline}">
+
+                <div class="result-top">
+
+                    <div class="rank">
+
+                        <span class="rank-number">
+                            排名 #<span th:text="${stat.count}">1</span>
                         </span>
 
-                        <span th:if="${child.deadline != null and !child.deadline.isEmpty()}">
+                        <span>
+                            綜合評分
+                            <strong class="score"
+                                    th:text="${#numbers.formatDecimal(item.score, 1, 4)}">
+                                0.0000
+                            </strong>
+                        </span>
 
-                            ｜截止：
+                        <span class="visited-badge" hidden>
+                            已瀏覽
+                        </span>
 
-                            <span th:text="${child.deadline}">
-                                未提供
-                            </span>
+                    </div>
 
+                    <button type="button"
+                            class="favorite-button"
+                            aria-pressed="false">
+                        ☆ 收藏
+                    </button>
+
+                </div>
+
+                <a class="result-title tracked-link"
+                   th:href="${item.url}"
+                   th:text="${item.title}"
+                   target="_blank"
+                   rel="noopener noreferrer">
+                    獎學金名稱
+                </a>
+
+                <p class="url"
+                   th:text="${item.url}">
+                    網址
+                </p>
+
+                <p class="description"
+                   th:if="${item.description != null and !item.description.isEmpty()}"
+                   th:text="${item.description}">
+                    獎學金介紹
+                </p>
+
+                <!-- 詳細資料 -->
+
+                <div class="details">
+
+                    <div class="detail-box">
+
+                        <span class="detail-label">
+                            📅 申請截止日期
+                        </span>
+
+                        <span class="detail-value deadline-value"
+                              th:text="${item.deadline != null and !item.deadline.isEmpty() ? item.deadline : '未提供'}">
+                            未提供
+                        </span>
+
+                    </div>
+
+                    <div class="detail-box">
+
+                        <span class="detail-label">
+                            💰 獎學金金額
+                        </span>
+
+                        <span class="detail-value amount-value"
+                              th:text="${item.amount != null and !item.amount.isEmpty() ? item.amount : '未提供'}">
+                            未提供
+                        </span>
+
+                    </div>
+
+                    <div class="detail-box eligibility-box">
+
+                        <span class="detail-label">
+                            申請資格
+                        </span>
+
+                        <span class="detail-value"
+                              th:text="${item.eligibility != null and !item.eligibility.isEmpty() ? item.eligibility : '未提供'}">
+                            未提供
                         </span>
 
                     </div>
 
                 </div>
 
-            </div>
+                <!-- 五因素評分 -->
 
-        </div>
+                <div class="score-section">
 
-    </div>
+                    <div class="score-heading">
+                        五因素評分分析
+                    </div>
+
+                    <div class="breakdown">
+
+                        <div class="factor">
+                            <span class="factor-label">T · 主題</span>
+                            <strong th:text="${#numbers.formatDecimal(item.topicScore, 1, 2)}">
+                                1.00
+                            </strong>
+                        </div>
+
+                        <div class="factor">
+                            <span class="factor-label">R · 相關性</span>
+                            <strong th:text="${#numbers.formatDecimal(item.relevanceScore, 1, 2)}">
+                                1.00
+                            </strong>
+                        </div>
+
+                        <div class="factor">
+                            <span class="factor-label">V · 時效性</span>
+                            <strong th:text="${#numbers.formatDecimal(item.validityScore, 1, 2)}">
+                                1.00
+                            </strong>
+                        </div>
+
+                        <div class="factor">
+                            <span class="factor-label">C · 可信度</span>
+                            <strong th:text="${#numbers.formatDecimal(item.credibilityScore, 1, 2)}">
+                                1.00
+                            </strong>
+                        </div>
+
+                        <div class="factor">
+                            <span class="factor-label">Q · 完整性</span>
+                            <strong th:text="${#numbers.formatDecimal(item.qualityScore, 1, 2)}">
+                                1.00
+                            </strong>
+                        </div>
+
+                    </div>
+
+                    <div class="score-note">
+
+                        <span th:if="${item.includesChildScore}">
+                            含子頁面 20% 評分
+                        </span>
+
+                        <span th:if="${item.sourceBonus > 1}">
+                            ｜來源加成 ×
+                            <span th:text="${#numbers.formatDecimal(item.sourceBonus, 1, 2)}">
+                                1.05
+                            </span>
+                        </span>
+
+                    </div>
+
+                </div>
+
+                <!-- 其他來源 -->
+
+                <div class="sources"
+                     th:if="${item.otherSources != null and !item.otherSources.isEmpty()}">
+
+                    <div class="children-title">
+                        其他相關來源
+                        （<span th:text="${item.otherSources.size()}">1</span>）
+                    </div>
+
+                    <div th:each="source : ${item.otherSources}">
+
+                        <a class="tracked-link"
+                           th:href="${source}"
+                           th:text="${source}"
+                           target="_blank"
+                           rel="noopener noreferrer">
+                            網址
+                        </a>
+
+                    </div>
+
+                </div>
+
+                <!-- 相關子頁面 -->
+
+                <div class="children"
+                     th:if="${item.children != null and !item.children.isEmpty()}">
+
+                    <div class="children-title">
+                        相關子頁面
+                    </div>
+
+                    <div class="child"
+                         th:each="child : ${item.children}">
+
+                        <a class="tracked-link"
+                           th:href="${child.url}"
+                           th:text="${child.title}"
+                           target="_blank"
+                           rel="noopener noreferrer">
+                            子頁面標題
+                        </a>
+
+                        <div class="child-meta">
+
+                            評分：
+                            <span th:text="${#numbers.formatDecimal(child.score, 1, 4)}">
+                                0.0000
+                            </span>
+
+                            <span th:if="${child.deadline != null and !child.deadline.isEmpty()}">
+                                ｜截止：
+                                <span th:text="${child.deadline}">
+                                    未提供
+                                </span>
+                            </span>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </article>
+
+        </section>
+
+    </main>
+
+    <!-- 頁尾 -->
+
+    <footer>
+
+        <div class="footer-brand">ScholarGo</div>
+
+        <div>Find your scholarship. Shape your future.</div>
+
+        <p>
+            獎學金資訊由系統自動擷取，實際申請條件與金額請以原始公告為準。
+        </p>
+
+        <div>ScholarGo · 資料結構小組專題</div>
+
+    </footer>
 
     <script>
 
-        // ==========================================
-        // 1. localStorage 設定
-        // ==========================================
+        // 保留舊版儲存名稱，避免改版後遺失紀錄
 
         const HISTORY_KEY = "boogleHistory";
         const BROWSING_KEY = "boogleBrowsingHistory";
@@ -918,146 +1332,112 @@
         const MAX_BROWSING = 50;
         const MAX_FAVORITES = 100;
 
-        const form =
-            document.getElementById("search-form");
+        const $ = id => document.getElementById(id);
 
-        const input =
-            document.getElementById("search-input");
-
-        const historyBox =
-            document.getElementById("history");
-
-        const panel =
-            document.getElementById("saved-panel");
-
-        const panelList =
-            document.getElementById("panel-list");
+        const form = $("search-form");
+        const input = $("search-input");
+        const historyBox = $("history");
+        const panel = $("saved-panel");
+        const panelList = $("panel-list");
 
         let activePanel = "browsing";
-
         let storageWarningShown = false;
 
-        // 讀取 localStorage
+        // 1. 資料儲存
 
         function loadList(key) {
-
             try {
-
                 const list = JSON.parse(
                     localStorage.getItem(key)
                 );
 
-                return Array.isArray(list)
-                    ? list
-                    : [];
+                return Array.isArray(list) ? list : [];
 
             } catch (e) {
-
                 return [];
             }
         }
 
-        // 儲存 localStorage
-
         function saveList(key, list) {
-
             try {
-
                 localStorage.setItem(
-                    key,
-                    JSON.stringify(list)
+                    key, JSON.stringify(list)
                 );
-
                 return true;
 
             } catch (e) {
-
                 if (!storageWarningShown) {
-
                     storageWarningShown = true;
 
-                    alert(
-                        "瀏覽器目前無法儲存紀錄，搜尋功能仍可正常使用。"
-                    );
+                    alert("瀏覽器目前無法儲存紀錄，搜尋功能仍可使用。");
                 }
 
                 return false;
             }
         }
 
-        // 確認網址為 HTTPS
-
         function safeUrl(value) {
-
             try {
-
                 const url = new URL(value);
 
                 return url.protocol === "https:"
-                    ? url.href
-                    : "";
+                    ? url.href : "";
 
             } catch (e) {
-
                 return "";
             }
         }
 
-        // 統一網址，移除 fragment
-
         function urlKey(value) {
-
             const safe = safeUrl(value);
 
-            if (!safe) {
-                return "";
-            }
+            if (!safe) return "";
 
             const url = new URL(safe);
 
             url.hash = "";
 
             if (url.pathname.length > 1) {
-
-                url.pathname =
-                    url.pathname.replace(/\/+$/, "");
+                url.pathname = url.pathname.replace(/\/+$/, "");
             }
 
             return url.href;
         }
 
-        // ==========================================
-        // 2. 搜尋紀錄
-        // ==========================================
+        function createElement(tag, className, content) {
+            const element = document.createElement(tag);
 
-        function normalizeHistoryQuery(query) {
+            if (className) element.className = className;
 
-            if (typeof query !== "string") {
-                return "";
+            if (content !== undefined) {
+                element.textContent = content;
             }
 
-            const text = query
-                .normalize("NFKC")
+            return element;
+        }
+
+        function validRecords(key) {
+            return loadList(key)
+                .filter(item => item && safeUrl(item.url));
+        }
+
+        // 2. 搜尋紀錄
+
+        function normalizeHistoryQuery(query) {
+            if (typeof query !== "string") return "";
+
+            const text = query.normalize("NFKC")
                 .trim()
                 .replace(/\s+/g, " ");
 
-            // 必須至少有一個文字或數字
-
-            if (!/[\p{L}\p{N}]/u.test(text)) {
-                return "";
-            }
-
-            return text;
+            return /[\p{L}\p{N}]/u.test(text)
+                ? text : "";
         }
 
         function addHistory(query) {
+            const text = normalizeHistoryQuery(query);
 
-            const text =
-                normalizeHistoryQuery(query);
-
-            if (!text) {
-                return;
-            }
+            if (!text) return;
 
             const list = loadList(HISTORY_KEY)
                 .map(normalizeHistoryQuery)
@@ -1071,9 +1451,12 @@
             );
         }
 
-        function renderHistory() {
+        function searchFor(query) {
+            input.value = query;
+            form.requestSubmit();
+        }
 
-            // 清除舊版本留下的無效搜尋紀錄
+        function renderHistory() {
 
             const list = [...new Set(
                 loadList(HISTORY_KEY)
@@ -1081,97 +1464,67 @@
                     .filter(Boolean)
             )].slice(0, MAX_HISTORY);
 
-            saveList(HISTORY_KEY, list);
-
             historyBox.replaceChildren();
 
-            if (list.length === 0) {
+            historyBox.hidden = list.length === 0;
 
-                historyBox.hidden = true;
-                return;
-            }
+            if (list.length === 0) return;
 
-            const label =
-                document.createElement("span");
-
-            label.textContent = "最近搜尋：";
-
-            historyBox.appendChild(label);
+            historyBox.appendChild(
+                createElement("span", "", "最近搜尋：")
+            );
 
             list.forEach(query => {
 
-                const button =
-                    document.createElement("button");
+                const button = createElement(
+                    "button", "history-item", query
+                );
 
                 button.type = "button";
-                button.className = "history-item";
-                button.textContent = query;
 
                 button.addEventListener("click", () => {
-
-                    input.value = query;
-
-                    form.requestSubmit();
+                    searchFor(query);
                 });
 
                 historyBox.appendChild(button);
             });
 
-            const clear =
-                document.createElement("button");
+            const clear = createElement(
+                "button", "history-clear", "清除紀錄"
+            );
 
             clear.type = "button";
-            clear.className = "history-clear";
-            clear.textContent = "清除紀錄";
 
             clear.addEventListener("click", () => {
-
                 saveList(HISTORY_KEY, []);
-
                 renderHistory();
             });
 
             historyBox.appendChild(clear);
-
-            historyBox.hidden = false;
         }
 
-        // 只有後端成功完成搜尋才加入紀錄
-
-        const successfulSearch =
-            document.getElementById("successful-search");
+        const successfulSearch = $("successful-search");
 
         if (successfulSearch) {
-
-            addHistory(
-                successfulSearch.dataset.query
-            );
+            addHistory(successfulSearch.dataset.query);
         }
 
-        // ==========================================
         // 3. 瀏覽紀錄
-        // ==========================================
 
         function addBrowsingHistory(title, url) {
 
             const safe = safeUrl(url);
             const key = urlKey(url);
 
-            if (!safe || !key) {
-                return;
-            }
+            if (!safe || !key) return;
 
-            const list = loadList(BROWSING_KEY)
-                .filter(item =>
-                    item && urlKey(item.url) !== key
-                );
+            const list = validRecords(BROWSING_KEY)
+                .filter(item => urlKey(item.url) !== key);
 
             list.unshift({
-
                 title: title || safe,
                 url: safe,
                 time: Date.now()
-
             });
 
             saveList(
@@ -1181,28 +1534,21 @@
 
             updateResultStates();
 
-            if (!panel.hidden &&
-                    activePanel === "browsing") {
-
+            if (!panel.hidden && activePanel === "browsing") {
                 renderPanel();
             }
         }
 
-        // ==========================================
         // 4. 收藏功能
-        // ==========================================
 
         function toggleFavorite(title, url, deadline) {
 
             const safe = safeUrl(url);
             const key = urlKey(url);
 
-            if (!safe || !key) {
-                return;
-            }
+            if (!safe || !key) return;
 
-            let list = loadList(FAVORITES_KEY)
-                .filter(item => item && safeUrl(item.url));
+            let list = validRecords(FAVORITES_KEY);
 
             const exists = list.some(
                 item => urlKey(item.url) === key
@@ -1217,21 +1563,15 @@
             } else {
 
                 if (list.length >= MAX_FAVORITES) {
-
-                    alert(
-                        "收藏已達上限，請先移除部分收藏。"
-                    );
-
+                    alert("收藏已達上限，請先移除部分收藏。");
                     return;
                 }
 
                 list.unshift({
-
                     title: title || safe,
                     url: safe,
                     deadline: deadline || "未提供",
                     time: Date.now()
-
                 });
             }
 
@@ -1239,26 +1579,15 @@
 
             updateResultStates();
 
-            if (!panel.hidden &&
-                    activePanel === "favorites") {
-
+            if (!panel.hidden && activePanel === "favorites") {
                 renderPanel();
             }
         }
 
-        // ==========================================
-        // 5. 更新已瀏覽與收藏狀態
-        // ==========================================
-
         function updateResultStates() {
 
-            const browsing = loadList(BROWSING_KEY)
-                .filter(item => item && safeUrl(item.url));
-
-            const favorites = loadList(FAVORITES_KEY)
-                .filter(item => item && safeUrl(item.url));
-
-            // Set 可以快速查詢網址是否存在
+            const browsing = validRecords(BROWSING_KEY);
+            const favorites = validRecords(FAVORITES_KEY);
 
             const visitedUrls = new Set(
                 browsing.map(item => urlKey(item.url))
@@ -1273,233 +1602,181 @@
 
                     const key = urlKey(card.dataset.url);
 
-                    const badge =
-                        card.querySelector(".visited-badge");
-
-                    const favoriteButton =
-                        card.querySelector(".favorite-button");
+                    const badge = card.querySelector(".visited-badge");
+                    const button = card.querySelector(".favorite-button");
 
                     if (badge) {
-
-                        badge.hidden =
-                            !visitedUrls.has(key);
+                        badge.hidden = !visitedUrls.has(key);
                     }
 
-                    if (favoriteButton) {
+                    if (button) {
+                        const saved = favoriteUrls.has(key);
 
-                        const saved =
-                            favoriteUrls.has(key);
+                        button.classList.toggle("saved", saved);
 
-                        favoriteButton.classList.toggle(
-                            "saved",
-                            saved
-                        );
+                        button.textContent = saved
+                            ? "★ 已收藏" : "☆ 收藏";
 
-                        favoriteButton.textContent =
-                            saved
-                                ? "★ 已收藏"
-                                : "☆ 收藏";
-
-                        favoriteButton.setAttribute(
-                            "aria-pressed",
-                            String(saved)
+                        button.setAttribute(
+                            "aria-pressed", String(saved)
                         );
                     }
                 });
 
-            document.getElementById(
-                "favorite-count"
-            ).textContent = favorites.length;
+            $("favorite-count").textContent = favorites.length;
         }
 
-        // ==========================================
-        // 6. 瀏覽紀錄與收藏面板
-        // ==========================================
+        // 5. 收藏與瀏覽紀錄面板
 
         function currentPanelKey() {
-
             return activePanel === "favorites"
-                ? FAVORITES_KEY
-                : BROWSING_KEY;
+                ? FAVORITES_KEY : BROWSING_KEY;
         }
 
         function openPanel(type) {
-
             activePanel = type;
-
             panel.hidden = false;
 
             renderPanel();
+
+            panel.scrollIntoView({
+                behavior: "smooth",
+                block: "start"
+            });
+        }
+
+        function bindVisit(link) {
+
+            function recordVisit(event) {
+                if (
+                    event.type === "auxclick" &&
+                    event.button !== 1
+                ) return;
+
+                addBrowsingHistory(
+                    link.textContent.trim(),
+                    link.href
+                );
+            }
+
+            link.addEventListener("click", recordVisit);
+            link.addEventListener("auxclick", recordVisit);
         }
 
         function renderPanel() {
 
-            const isFavorites =
-                activePanel === "favorites";
-
+            const isFavorites = activePanel === "favorites";
             const key = currentPanelKey();
+            const list = validRecords(key);
 
-            const list = loadList(key)
-                .filter(item => item && safeUrl(item.url));
-
-            document.getElementById(
-                "panel-title"
-            ).textContent = isFavorites
-                ? "我的收藏"
-                : "瀏覽紀錄";
+            $("panel-title").textContent = isFavorites
+                ? "我的收藏" : "瀏覽紀錄";
 
             panelList.replaceChildren();
 
             if (list.length === 0) {
 
-                const empty =
-                    document.createElement("p");
-
-                empty.className = "empty";
-
-                empty.textContent = isFavorites
-                    ? "目前還沒有收藏的獎學金。"
-                    : "目前還沒有瀏覽紀錄。";
-
-                panelList.appendChild(empty);
+                panelList.appendChild(
+                    createElement(
+                        "p",
+                        "empty",
+                        isFavorites
+                            ? "目前還沒有收藏的獎學金。"
+                            : "目前還沒有瀏覽紀錄。"
+                    )
+                );
 
                 return;
             }
 
             list.forEach(item => {
 
-                const row =
-                    document.createElement("div");
+                const row = createElement("div", "panel-item");
 
-                row.className = "panel-item";
-
-                const link =
-                    document.createElement("a");
+                const link = createElement(
+                    "a", "", item.title || item.url
+                );
 
                 link.href = safeUrl(item.url);
-
-                link.textContent =
-                    item.title || item.url;
-
                 link.target = "_blank";
-
                 link.rel = "noopener noreferrer";
 
-                link.addEventListener("click", () => {
-
-                    addBrowsingHistory(
-                        item.title,
-                        item.url
-                    );
-                });
-
-                link.addEventListener("auxclick", event => {
-
-                    if (event.button === 1) {
-
-                        addBrowsingHistory(
-                            item.title,
-                            item.url
-                        );
-                    }
-                });
+                bindVisit(link);
 
                 row.appendChild(link);
 
-                const meta =
-                    document.createElement("div");
-
-                meta.className = "panel-meta";
-
                 const date = new Date(item.time);
 
-                const dateText =
-                    Number.isNaN(date.getTime())
-                        ? ""
-                        : date.toLocaleString("zh-TW");
+                const dateText = Number.isNaN(date.getTime())
+                    ? "" : date.toLocaleString("zh-TW");
 
-                meta.textContent =
-                    item.url + " ｜ " + dateText;
-
-                row.appendChild(meta);
+                row.appendChild(
+                    createElement(
+                        "div",
+                        "panel-meta",
+                        item.url + " ｜ " + dateText
+                    )
+                );
 
                 if (isFavorites) {
-
-                    const deadline =
-                        document.createElement("div");
-
-                    deadline.className = "panel-meta";
-
-                    deadline.textContent =
-                        "申請截止日期：" +
-                        (item.deadline || "未提供");
-
-                    row.appendChild(deadline);
+                    row.appendChild(
+                        createElement(
+                            "div",
+                            "panel-meta",
+                            "申請截止日期：" +
+                            (item.deadline || "未提供")
+                        )
+                    );
                 }
 
-                const remove =
-                    document.createElement("button");
+                const remove = createElement(
+                    "button",
+                    "remove-button",
+                    isFavorites ? "取消收藏" : "移除紀錄"
+                );
 
                 remove.type = "button";
 
-                remove.className = "remove-button";
-
-                remove.textContent = isFavorites
-                    ? "取消收藏"
-                    : "移除紀錄";
-
                 remove.addEventListener("click", () => {
 
-                    const updated = loadList(key)
+                    const updated = validRecords(key)
                         .filter(saved =>
-                            saved &&
-                            urlKey(saved.url) !==
-                            urlKey(item.url)
+                            urlKey(saved.url) !== urlKey(item.url)
                         );
 
                     saveList(key, updated);
 
                     renderPanel();
-
                     updateResultStates();
                 });
 
                 row.appendChild(remove);
-
                 panelList.appendChild(row);
             });
         }
 
-        // ==========================================
-        // 7. 隱藏已截止的獎學金
-        // ==========================================
+        // 6. 隱藏已截止獎學金
 
         function applyFilters() {
 
-            const hideExpired =
-                document.getElementById("hide-expired");
+            const hideExpired = $("hide-expired");
 
-            const cards =
-                document.querySelectorAll(".result");
+            const cards = document.querySelectorAll(".result");
 
             let visible = 0;
 
             cards.forEach(card => {
 
-                const deadline =
-                    card.dataset.deadline || "";
+                const deadline = card.dataset.deadline || "";
 
-                const expired =
-                    deadline.includes("已截止");
+                const expired = deadline.includes("已截止");
 
                 const deadlineElement =
                     card.querySelector(".deadline-value");
 
                 if (deadlineElement) {
-
                     deadlineElement.classList.toggle(
-                        "expired-text",
-                        expired
+                        "expired-text", expired
                     );
                 }
 
@@ -1509,146 +1786,89 @@
                     expired
                 );
 
-                if (!card.hidden) {
-                    visible++;
-                }
+                if (!card.hidden) visible++;
             });
 
-            const count =
-                document.getElementById("visible-count");
+            const count = $("visible-count");
 
             if (count) {
-
                 count.textContent =
-                    "顯示 " + visible +
-                    " / " + cards.length + " 筆";
+                    "顯示 " + visible + " / " + cards.length + " 筆";
             }
 
-            const empty =
-                document.getElementById("filter-empty");
+            const empty = $("filter-empty");
 
             if (empty) {
-
-                empty.hidden =
-                    cards.length === 0 || visible > 0;
+                empty.hidden = cards.length === 0 || visible > 0;
             }
         }
 
-        // ==========================================
-        // 8. 綁定按鈕及連結事件
-        // ==========================================
+        // 7. 按鈕與連結事件
 
-        document.getElementById("open-browsing")
-            .addEventListener("click", () => {
+        $("open-browsing").addEventListener("click", () => {
+            openPanel("browsing");
+        });
 
-                openPanel("browsing");
-            });
+        $("open-favorites").addEventListener("click", () => {
+            openPanel("favorites");
+        });
 
-        document.getElementById("open-favorites")
-            .addEventListener("click", () => {
+        $("close-panel").addEventListener("click", () => {
+            panel.hidden = true;
+        });
 
-                openPanel("favorites");
-            });
+        $("clear-panel").addEventListener("click", () => {
 
-        document.getElementById("close-panel")
-            .addEventListener("click", () => {
+            const label = activePanel === "favorites"
+                ? "收藏" : "瀏覽紀錄";
 
-                panel.hidden = true;
-            });
+            if (!confirm("確定要清除全部" + label + "嗎？")) {
+                return;
+            }
 
-        document.getElementById("clear-panel")
-            .addEventListener("click", () => {
+            saveList(currentPanelKey(), []);
 
-                const label =
-                    activePanel === "favorites"
-                        ? "收藏"
-                        : "瀏覽紀錄";
-
-                if (!confirm(
-                        "確定要清除全部" + label + "嗎？"
-                    )) {
-
-                    return;
-                }
-
-                saveList(currentPanelKey(), []);
-
-                renderPanel();
-
-                updateResultStates();
-            });
-
-        // 收藏按鈕
+            renderPanel();
+            updateResultStates();
+        });
 
         document.querySelectorAll(".favorite-button")
             .forEach(button => {
 
                 button.addEventListener("click", () => {
 
-                    const card =
-                        button.closest(".result");
+                    const card = button.closest(".result");
 
                     toggleFavorite(
-
                         card.dataset.title,
                         card.dataset.url,
                         card.dataset.deadline
-
                     );
                 });
             });
 
-        // 記錄點擊父網頁、子網頁及其他來源
-
         document.querySelectorAll(".tracked-link")
-            .forEach(link => {
+            .forEach(bindVisit);
 
-                function recordVisit(event) {
+        document.querySelectorAll(".quick-search")
+            .forEach(button => {
 
-                    if (event.type === "auxclick" &&
-                            event.button !== 1) {
-
-                        return;
-                    }
-
-                    addBrowsingHistory(
-
-                        link.textContent.trim(),
-                        link.href
-
-                    );
-                }
-
-                link.addEventListener(
-                    "click",
-                    recordVisit
-                );
-
-                link.addEventListener(
-                    "auxclick",
-                    recordVisit
-                );
+                button.addEventListener("click", () => {
+                    searchFor(button.dataset.query);
+                });
             });
 
-        const hideExpired =
-            document.getElementById("hide-expired");
+        const hideExpired = $("hide-expired");
 
         if (hideExpired) {
-
-            hideExpired.addEventListener(
-                "change",
-                applyFilters
-            );
+            hideExpired.addEventListener("change", applyFilters);
         }
 
-        // ==========================================
-        // 9. 搜尋中提示與輸入驗證
-        // ==========================================
+        // 8. 搜尋中提示及輸入驗證
 
         form.addEventListener("submit", event => {
 
-            const query =
-                normalizeHistoryQuery(input.value);
+            const query = normalizeHistoryQuery(input.value);
 
             if (!query) {
 
@@ -1663,59 +1883,34 @@
 
             input.value = query;
 
-            // 不在送出時加入搜尋紀錄
-            // 等待後端確認搜尋成功
-
-            document.getElementById(
-                "loading"
-            ).hidden = false;
-
-            document.getElementById(
-                "search-button"
-            ).disabled = true;
+            $("loading").hidden = false;
+            $("search-button").disabled = true;
         });
-
-        // 返回上一頁時恢復搜尋按鈕
 
         window.addEventListener("pageshow", () => {
 
-            document.getElementById(
-                "loading"
-            ).hidden = true;
-
-            document.getElementById(
-                "search-button"
-            ).disabled = false;
+            $("loading").hidden = true;
+            $("search-button").disabled = false;
 
             renderHistory();
-
             updateResultStates();
-
             applyFilters();
         });
-
-        // 不同分頁之間同步紀錄狀態
 
         window.addEventListener("storage", () => {
 
             renderHistory();
-
             updateResultStates();
 
             if (!panel.hidden) {
-
                 renderPanel();
             }
         });
 
-        // ==========================================
-        // 10. 初始化
-        // ==========================================
+        // 初始化
 
         renderHistory();
-
         updateResultStates();
-
         applyFilters();
 
     </script>
