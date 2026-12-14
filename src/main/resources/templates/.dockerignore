@@ -1,0 +1,14 @@
+target/
+.git/
+.github/
+.vscode/
+.idea/
+.settings/
+.classpath
+.project
+*.bak
+*.log
+.env
+.env.*
+application-local.properties
+application-secret.properties
