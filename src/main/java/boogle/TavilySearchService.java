@@ -43,8 +43,9 @@ public class TavilySearchService {
 
     private static final int MAX_TOTAL_RESULTS = 16;
 
-    // 一般搜尋完成後，官方搜尋最多額外等待 1 秒
-    private static final long OFFICIAL_WAIT_MILLIS = 1000;
+    // 一般搜尋完成後，官方搜尋最多額外等待 3 秒
+    // （官方搜尋也要求整頁內容，回應較慢，從 1 秒放寬）
+    private static final long OFFICIAL_WAIT_MILLIS = 3000;
 
     private final ExecutorService apiExecutor =
             Executors.newFixedThreadPool(4, task -> {
@@ -607,6 +608,10 @@ public class TavilySearchService {
 
         request.put("include_images", false);
 
+        // 要求整頁內容，網頁讀不到時用來代替摘要
+
+        request.put("include_raw_content", true);
+
         // 官方搜尋時限制網站網域
 
         if (includeDomains != null
@@ -740,6 +745,17 @@ public class TavilySearchService {
                     contentObject == null
                             ? ""
                             : contentObject.toString().trim();
+
+            // 有整頁內容時優先使用，比摘要完整（例如包含發布日期）
+
+            Object rawContentObject =
+                    result.get("raw_content");
+
+            if (rawContentObject != null
+                    && !rawContentObject.toString().isBlank()) {
+
+                content = rawContentObject.toString().trim();
+            }
 
             // 不使用 Tavily 分數預先過濾
             // 保留 Boogle 自行評分的設計

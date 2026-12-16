@@ -6,6 +6,7 @@ import java.net.URI;
 import java.text.Normalizer;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -72,15 +73,28 @@ public class ScholarshipExtractor {
                     ")(?!\\d)", FLAGS
             );
 
+    private static final Pattern AMOUNT_SECTION_PATTERN =
+            Pattern.compile(
+                    "獎學金金額|獎助學金金額|" +
+                    "獎助金額|補助金額",
+                    FLAGS
+            );
+
+    private static final Pattern AMOUNT_CATEGORY_PATTERN =
+            Pattern.compile(
+                    "([\\p{L}]{1,12}類)\\s*[:：]"
+            );
+
     // ==========================================
     // 2. 截止日期格式
     // ==========================================
 
     private static final String DEADLINE_LABELS =
-            "申請截止日期|報名截止日期|截止日期|" +
+            "申請截止日期|申請截止日|" +
+            "報名截止日期|報名截止日|截止日期|" +
             "申請截止|報名截止|申請期限|" +
             "繳件期限|繳交期限|繳交截止|" +
-            "申請期間|報名期間|收件期間|" +
+            "申請期間|報名期間|收件期間|申請日期|" +
             "申請至|截止至|" +
             "\\bapplication deadline\\b|" +
             "\\bsubmission deadline\\b|" +
@@ -102,7 +116,7 @@ public class ScholarshipExtractor {
             "Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec";
 
     private static final String EAST_DATE =
-            "(?:(?:民國\\s*)?(?:20\\d{2}|1\\d{2})" +
+            "(?:(?:民國\\s*)?(?:20\\d{2}|1\\d{2}|[1-9]\\d?)" +
             "\\s*[年년/.-]\\s*)?" +
             "\\d{1,2}\\s*[月월/.-]\\s*" +
             "\\d{1,2}\\s*[日일]?";
@@ -140,10 +154,55 @@ public class ScholarshipExtractor {
                     FLAGS
             );
 
+    // 星期，例如「(一)」「（三）」
+    private static final String WEEKDAY =
+            "(?:\\s*[（(][^）)\\r\\n]{1,6}[）)])?";
+
+    // 時間，例如「17:00」「下午5點」「中午12時」「下午5點30分」
+    private static final String TIME_OF_DAY =
+            "(?:\\s*(?:上午|下午|中午|晚上|早上)?\\s*" +
+            "\\d{1,2}\\s*" +
+            "(?::\\d{2}(?::\\d{2})?|" +
+            "[點点時时](?:\\s*\\d{1,2}\\s*分|半|整)?))?";
+
+    // 「於 9/22(一) 下午5點前」
+    private static final Pattern DATE_BEFORE_PATTERN =
+            Pattern.compile(
+
+                    "(?:於|須於|應於|需於)\\s*(" +
+                    ANY_DATE + ")" +
+
+                    WEEKDAY + TIME_OF_DAY + "\\s*前",
+
+                    FLAGS
+            );
+
+    // 沒有「於」時，「前」後面必須接申請相關動作，
+    // 例如標題「(9/22前提出申請)」，避免誤抓其他日期
+    private static final Pattern DATE_BEFORE_ACTION_PATTERN =
+            Pattern.compile(
+
+                    "(?<![\\d/.\\-])(" + ANY_DATE + ")" +
+
+                    WEEKDAY + TIME_OF_DAY + "\\s*前\\s*" +
+
+                    "(?:提出|送|繳|寄|申請|報名|完成|" +
+                    "上傳|交|截止)",
+
+                    FLAGS
+            );
+
+    private static final Pattern ANNUAL_APPLICATION_PERIOD_PATTERN =
+            Pattern.compile(
+                    "每年\\s*(" + ANY_DATE + ")" +
+                    "\\s*起\\s*至\\s*(" + ANY_DATE + ")\\s*止",
+                    FLAGS
+            );
+
     private static final Pattern EAST_DATE_PATTERN =
             Pattern.compile(
 
-                    "^(?:(?:民國\\s*)?(20\\d{2}|1\\d{2})" +
+                    "^(?:(?:民國\\s*)?(20\\d{2}|1\\d{2}|[1-9]\\d?)" +
                     "\\s*[年년/.-]\\s*)?" +
                     "(\\d{1,2})\\s*[月월/.-]\\s*" +
                     "(\\d{1,2})\\s*[日일]?$"
@@ -181,7 +240,7 @@ public class ScholarshipExtractor {
     private static final String ELIGIBILITY_LABELS =
 
             "申請資格|申請對象|申請條件|" +
-            "申請者資格|適用對象|補助對象|" +
+            "申請者資格|適用對象|補助對象|獎助對象|" +
 
             "\\beligibility requirements\\b|" +
             "\\beligible applicants\\b|" +
@@ -206,8 +265,12 @@ public class ScholarshipExtractor {
     private static final Pattern SECTION_END =
             Pattern.compile(
 
+                    "(?:(?:[一二三四五六七八九十]+|\\d+)" +
+                    "[.、．]\\s*)?(?:" +
+
                     "申請方式|申請辦法|申請流程|" +
                     "申請文件|應繳文件|申請截止|" +
+                    "獎助名額|獎助學金內容|" +
                     "獎學金金額|補助金額|" +
 
                     "\\bhow to apply\\b|" +
@@ -222,7 +285,7 @@ public class ScholarshipExtractor {
 
                     "신청 방법|지원 방법|제출 서류|" +
                     "신청 기간|접수 기간|지원 금액|" +
-                    "선발 절차|장학금 금액",
+                    "선발 절차|장학금 금액)",
 
                     FLAGS
             );
@@ -309,8 +372,11 @@ public class ScholarshipExtractor {
 
     public String extractDeadline(String text) {
 
-        return findLabeledDeadline(
-                normalize(text)
+        return resolveYearlessDeadline(
+                findLabeledDeadline(
+                        normalize(text)
+                ),
+                text
         );
     }
 
@@ -322,14 +388,155 @@ public class ScholarshipExtractor {
                         normalize(title)
                 );
 
-        if (!UNKNOWN.equals(titleDeadline)) {
+        String deadline =
+                UNKNOWN.equals(titleDeadline)
+                        ? findLabeledDeadline(
+                                normalize(text)
+                        )
+                        : titleDeadline;
 
-            return titleDeadline;
+        return resolveYearlessDeadline(
+                deadline,
+                safe(title) + "\n" + safe(text)
+        );
+    }
+
+    // ==========================================
+    // 6-0. 推算沒有年份的截止日
+    // ==========================================
+
+    private static final Pattern YEARLESS_DEADLINE_PATTERN =
+            Pattern.compile(
+                    "^(\\d{1,2})月(\\d{1,2})日（年份未確認）$"
+            );
+
+    private static final Pattern FULL_DEADLINE_PATTERN =
+            Pattern.compile(
+                    "^(\\d{4})年(\\d{1,2})月(\\d{1,2})日"
+            );
+
+    // 截止日沒寫年份（例如「9/22前提出申請」）時，
+    // 以頁面上最新的完整日期（通常是發布日）推算年份：
+    // 取前一年、同年、下一年中，最接近該日期的那一個。
+    // 推算出來的截止日會標示「推測年份」。
+
+    private String resolveYearlessDeadline(
+            String deadline,
+            String context) {
+
+        Matcher matcher =
+                YEARLESS_DEADLINE_PATTERN.matcher(
+                        safe(deadline)
+                );
+
+        if (!matcher.matches()) {
+
+            return deadline;
         }
 
-        return findLabeledDeadline(
-                normalize(text)
-        );
+        LocalDate anchor =
+                findLatestPageDate(context);
+
+        if (anchor == null) {
+
+            return deadline;
+        }
+
+        int month = Integer.parseInt(matcher.group(1));
+        int day = Integer.parseInt(matcher.group(2));
+
+        LocalDate best = null;
+        long bestGap = Long.MAX_VALUE;
+
+        for (int year = anchor.getYear() - 1;
+                year <= anchor.getYear() + 1;
+                year++) {
+
+            try {
+
+                LocalDate candidate =
+                        LocalDate.of(year, month, day);
+
+                long gap = Math.abs(
+                        ChronoUnit.DAYS.between(
+                                anchor, candidate
+                        )
+                );
+
+                if (gap < bestGap) {
+
+                    best = candidate;
+                    bestGap = gap;
+                }
+
+            } catch (RuntimeException e) {
+
+                // 例如非閏年的 2 月 29 日
+            }
+        }
+
+        if (best == null) {
+
+            return deadline;
+        }
+
+        String formatted =
+                best.format(DEADLINE_FORMAT);
+
+        return best.isBefore(LocalDate.now())
+                ? formatted + "（推測年份，已截止）"
+                : formatted + "（推測年份）";
+    }
+
+    // 期間結束日沒有年份時，沿用開始日的年份；
+    // 結束日早於開始日則算下一年（例如 12/20 – 1/10）
+
+    private String inheritRangeYear(
+            String start,
+            String end) {
+
+        Matcher endMatcher =
+                YEARLESS_DEADLINE_PATTERN.matcher(safe(end));
+
+        Matcher startMatcher =
+                FULL_DEADLINE_PATTERN.matcher(safe(start));
+
+        if (!endMatcher.matches()
+                || !startMatcher.find()) {
+
+            return end;
+        }
+
+        try {
+
+            LocalDate startDate = LocalDate.of(
+                    Integer.parseInt(startMatcher.group(1)),
+                    Integer.parseInt(startMatcher.group(2)),
+                    Integer.parseInt(startMatcher.group(3))
+            );
+
+            int month = Integer.parseInt(endMatcher.group(1));
+            int day = Integer.parseInt(endMatcher.group(2));
+
+            LocalDate endDate = LocalDate.of(
+                    startDate.getYear(), month, day
+            );
+
+            if (endDate.isBefore(startDate)) {
+
+                endDate = endDate.plusYears(1);
+            }
+
+            return formatDeadline(
+                    String.valueOf(endDate.getYear()),
+                    month,
+                    day
+            );
+
+        } catch (RuntimeException e) {
+
+            return end;
+        }
     }
 
     public String extractDeadline(
@@ -397,7 +604,7 @@ public class ScholarshipExtractor {
 
             boolean period = containsAny(
                     label,
-                    "期間", "period", "기간"
+                    "期間", "申請日期", "period", "기간"
             );
 
             if (period && secondDate == null) {
@@ -412,6 +619,59 @@ public class ScholarshipExtractor {
 
             String formatted =
                     parseDate(selected);
+
+            // 期間的結束日沒寫年份時，沿用開始日的年份
+            // 例如「2026/3/1 – 3/31」
+
+            if (secondDate != null) {
+
+                formatted = inheritRangeYear(
+                        parseDate(firstDate),
+                        formatted
+                );
+            }
+
+            if (!UNKNOWN.equals(formatted)) {
+
+                dates.add(formatted);
+            }
+        }
+
+        Matcher beforeMatcher =
+                DATE_BEFORE_PATTERN.matcher(text);
+
+        while (beforeMatcher.find()) {
+
+            String formatted =
+                    parseDate(beforeMatcher.group(1));
+
+            if (!UNKNOWN.equals(formatted)) {
+
+                dates.add(formatted);
+            }
+        }
+
+        Matcher actionMatcher =
+                DATE_BEFORE_ACTION_PATTERN.matcher(text);
+
+        while (actionMatcher.find()) {
+
+            String formatted =
+                    parseDate(actionMatcher.group(1));
+
+            if (!UNKNOWN.equals(formatted)) {
+
+                dates.add(formatted);
+            }
+        }
+
+        Matcher annualPeriodMatcher =
+                ANNUAL_APPLICATION_PERIOD_PATTERN.matcher(text);
+
+        while (annualPeriodMatcher.find()) {
+
+            String formatted =
+                    parseDate(annualPeriodMatcher.group(2));
 
             if (!UNKNOWN.equals(formatted)) {
 
@@ -539,7 +799,7 @@ public class ScholarshipExtractor {
         }
     }
 
-    private int monthNumber(String month) {
+    private static int monthNumber(String month) {
 
         String value =
                 month.toLowerCase(Locale.ROOT);
@@ -558,6 +818,191 @@ public class ScholarshipExtractor {
         if (value.startsWith("dec")) return 12;
 
         return 0;
+    }
+
+    // ==========================================
+    // 6-1. 頁面日期證據
+    // ==========================================
+
+    // 不判斷哪個日期是截止日，只收集頁面上所有
+    // 「有年、月、日」的完整日期，回傳最新的一個。
+    // 用途：截止日抓不到時，判斷頁面是否已經過時。
+
+    // 西元年（2026/3/31、2026-03-31、2026年3月31日）
+    // 民國三位數年（115/3/31、民國115年3月31日）
+    private static final Pattern PAGE_EAST_DATE_PATTERN =
+            Pattern.compile(
+                    "(?<!\\d)(?:民國\\s*)?(20\\d{2}|1\\d{2})" +
+                    "\\s*[年년/.-]\\s*" +
+                    "(\\d{1,2})\\s*[月월/.-]\\s*" +
+                    "(\\d{1,2})(?!\\d)"
+            );
+
+    // 日本令和年號（令和8年3月31日）
+    private static final Pattern PAGE_REIWA_DATE_PATTERN =
+            Pattern.compile(
+                    "令和\\s*(\\d{1,2}|元)\\s*年\\s*" +
+                    "(\\d{1,2})\\s*月\\s*(\\d{1,2})\\s*日"
+            );
+
+    // 英文月份在前（March 31, 2026）
+    private static final Pattern PAGE_ENGLISH_DATE_PATTERN =
+            Pattern.compile(
+                    "\\b(" + MONTHS + ")\\.?\\s+" +
+                    "(\\d{1,2})(?:st|nd|rd|th)?" +
+                    "\\s*,?\\s+(20\\d{2})(?!\\d)",
+                    FLAGS
+            );
+
+    // 英文日期在前（31 March 2026）
+    private static final Pattern PAGE_REVERSE_DATE_PATTERN =
+            Pattern.compile(
+                    "(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?\\s+" +
+                    "(" + MONTHS + ")\\.?\\s*,?\\s+" +
+                    "(20\\d{2})(?!\\d)",
+                    FLAGS
+            );
+
+    // 太遠的未來日期多半是雜訊（例如「2030 年願景」）
+    private static final int MAX_FUTURE_YEARS = 2;
+
+    public static LocalDate findLatestPageDate(String text) {
+
+        if (text == null || text.isBlank()) {
+
+            return null;
+        }
+
+        String value = Normalizer.normalize(
+                text, Normalizer.Form.NFKC
+        );
+
+        LocalDate latest = null;
+
+        Matcher east =
+                PAGE_EAST_DATE_PATTERN.matcher(value);
+
+        while (east.find()) {
+
+            int year = Integer.parseInt(east.group(1));
+
+            // 民國年轉西元年
+            if (year < 1911) {
+
+                year += 1911;
+            }
+
+            latest = later(
+                    latest,
+                    toPageDate(
+                            year,
+                            Integer.parseInt(east.group(2)),
+                            Integer.parseInt(east.group(3))
+                    )
+            );
+        }
+
+        Matcher reiwa =
+                PAGE_REIWA_DATE_PATTERN.matcher(value);
+
+        while (reiwa.find()) {
+
+            String era = reiwa.group(1);
+
+            int year = 2018 + (
+                    "元".equals(era)
+                            ? 1
+                            : Integer.parseInt(era)
+            );
+
+            latest = later(
+                    latest,
+                    toPageDate(
+                            year,
+                            Integer.parseInt(reiwa.group(2)),
+                            Integer.parseInt(reiwa.group(3))
+                    )
+            );
+        }
+
+        Matcher english =
+                PAGE_ENGLISH_DATE_PATTERN.matcher(value);
+
+        while (english.find()) {
+
+            latest = later(
+                    latest,
+                    toPageDate(
+                            Integer.parseInt(english.group(3)),
+                            monthNumber(english.group(1)),
+                            Integer.parseInt(english.group(2))
+                    )
+            );
+        }
+
+        Matcher reverse =
+                PAGE_REVERSE_DATE_PATTERN.matcher(value);
+
+        while (reverse.find()) {
+
+            latest = later(
+                    latest,
+                    toPageDate(
+                            Integer.parseInt(reverse.group(3)),
+                            monthNumber(reverse.group(2)),
+                            Integer.parseInt(reverse.group(1))
+                    )
+            );
+        }
+
+        return latest;
+    }
+
+    // 建立日期；不合法、太舊或太遠的未來日期回傳 null
+    private static LocalDate toPageDate(
+            int year,
+            int month,
+            int day) {
+
+        if (year < 2000) {
+
+            return null;
+        }
+
+        try {
+
+            LocalDate date =
+                    LocalDate.of(year, month, day);
+
+            LocalDate maxDate = LocalDate.now()
+                    .plusYears(MAX_FUTURE_YEARS);
+
+            return date.isAfter(maxDate)
+                    ? null
+                    : date;
+
+        } catch (RuntimeException e) {
+
+            return null;
+        }
+    }
+
+    private static LocalDate later(
+            LocalDate current,
+            LocalDate candidate) {
+
+        if (candidate == null) {
+
+            return current;
+        }
+
+        if (current == null
+                || candidate.isAfter(current)) {
+
+            return candidate;
+        }
+
+        return current;
     }
 
     // ==========================================
@@ -820,6 +1265,12 @@ public class ScholarshipExtractor {
         Set<String> bestCandidates =
                 new LinkedHashSet<>();
 
+        Set<String> bestSectionValues =
+                new LinkedHashSet<>();
+
+        Set<String> bestSectionEntries =
+                new LinkedHashSet<>();
+
         while (matcher.find()) {
 
             String money =
@@ -831,14 +1282,28 @@ public class ScholarshipExtractor {
                 continue;
             }
 
+            int amountSectionStart =
+                    findAmountSectionStart(
+                            text,
+                            matcher.start()
+                    );
+
+            int contextStart = Math.max(
+                    0,
+                    matcher.start() - 90
+            );
+
+            if (amountSectionStart >= 0) {
+
+                contextStart = Math.min(
+                        contextStart,
+                        amountSectionStart
+                );
+            }
+
             String before =
                     text.substring(
-
-                            Math.max(
-                                    0,
-                                    matcher.start() - 90
-                            ),
-
+                            contextStart,
                             matcher.start()
                     );
 
@@ -960,6 +1425,16 @@ public class ScholarshipExtractor {
             String candidate =
                     money + period;
 
+            String category =
+                    amountSectionStart < 0
+                            ? ""
+                            : findAmountCategory(before);
+
+            String sectionEntry =
+                    category.isEmpty()
+                            ? candidate
+                            : category + "：" + candidate;
+
             if (score > bestScore) {
 
                 bestScore = score;
@@ -970,9 +1445,24 @@ public class ScholarshipExtractor {
 
                 bestCandidates.add(candidate);
 
+                bestSectionValues.clear();
+                bestSectionEntries.clear();
+
+                if (amountSectionStart >= 0) {
+
+                    bestSectionValues.add(candidate);
+                    bestSectionEntries.add(sectionEntry);
+                }
+
             } else if (score == bestScore) {
 
                 bestCandidates.add(candidate);
+
+                if (amountSectionStart >= 0) {
+
+                    bestSectionValues.add(candidate);
+                    bestSectionEntries.add(sectionEntry);
+                }
             }
         }
 
@@ -981,10 +1471,55 @@ public class ScholarshipExtractor {
 
         if (bestCandidates.size() > 1) {
 
+            if (bestSectionValues.containsAll(
+                    bestCandidates)) {
+
+                return String.join(
+                        "；",
+                        bestSectionEntries
+                );
+            }
+
             return UNKNOWN;
         }
 
         return bestAmount;
+    }
+
+    private int findAmountSectionStart(
+            String text,
+            int amountStart) {
+
+        Matcher matcher =
+                AMOUNT_SECTION_PATTERN.matcher(text);
+
+        int sectionStart = -1;
+
+        while (matcher.find()
+                && matcher.start() < amountStart) {
+
+            if (amountStart - matcher.start() <= 300) {
+
+                sectionStart = matcher.start();
+            }
+        }
+
+        return sectionStart;
+    }
+
+    private String findAmountCategory(String text) {
+
+        Matcher matcher =
+                AMOUNT_CATEGORY_PATTERN.matcher(text);
+
+        String category = "";
+
+        while (matcher.find()) {
+
+            category = matcher.group(1);
+        }
+
+        return category;
     }
 
     public String extractAmount(
@@ -1046,6 +1581,7 @@ public class ScholarshipExtractor {
                 context,
 
                 "每年", "年額",
+                "一學年", "每學年",
                 "per year", "annually",
                 "annual", "/year",
                 "毎年", "매년", "연간"
@@ -1304,6 +1840,11 @@ public class ScholarshipExtractor {
     // ==========================================
     // 12. 共用工具
     // ==========================================
+
+    private static String safe(String value) {
+
+        return value == null ? "" : value;
+    }
 
     private String normalize(String text) {
 

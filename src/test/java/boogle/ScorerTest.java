@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -119,5 +121,135 @@ class ScorerTest {
                 "政大金融",
                 "一般獎學金公告。"
         ));
+    }
+
+    // ==========================================
+    // 頁面日期證據（截止日抓不到時）
+    // ==========================================
+
+    private static final DateTimeFormatter SLASH =
+            DateTimeFormatter.ofPattern("yyyy/M/d");
+
+    private Scholarship pageWith(String title, String content) {
+        Scholarship scholarship = new Scholarship(
+                title,
+                "https://example.edu.tw/news/1"
+        );
+        scholarship.setContentText(content);
+        scholarship.setDeadline("未提供");
+        return scholarship;
+    }
+
+    @Test
+    void pageWhoseDatesAreAllPastIsTreatedAsLastCycle() {
+        LocalDate today = LocalDate.now();
+        Scholarship page = pageWith(
+                "獎學金申請公告",
+                "公告日期：" + today.minusDays(200).format(SLASH) +
+                "。說明會於 " + today.minusDays(150).format(SLASH) + " 舉行。"
+        );
+
+        assertEquals(0.65, scorer.calculateValidity(page));
+    }
+
+    @Test
+    void futureDateOnPageKeepsCurrentCycle() {
+        LocalDate today = LocalDate.now();
+        Scholarship page = pageWith(
+                "獎學金申請公告",
+                "公告日期：" + today.minusDays(200).format(SLASH) +
+                "。面試日期：" + today.plusDays(40).format(SLASH)
+        );
+
+        assertEquals(0.85, scorer.calculateValidity(page));
+    }
+
+    @Test
+    void recentlyPublishedPageIsNotPenalized() {
+        Scholarship page = pageWith(
+                "獎學金申請公告",
+                "發布日期：" +
+                LocalDate.now().minusDays(10).format(SLASH)
+        );
+
+        assertEquals(0.85, scorer.calculateValidity(page));
+    }
+
+    @Test
+    void veryOldPageDatesGetLowestValidity() {
+        Scholarship page = pageWith(
+                "獎學金申請公告",
+                "公告日期：" +
+                LocalDate.now().minusYears(6).format(SLASH)
+        );
+
+        assertEquals(0.10, scorer.calculateValidity(page));
+    }
+
+    @Test
+    void inferredYearDeadlineIsScoredLikeAConfirmedDeadline() {
+        LocalDate today = LocalDate.now();
+        DateTimeFormatter format =
+                DateTimeFormatter.ofPattern("yyyy年M月d日");
+        Scholarship passed = pageWith(
+                "獎學金申請公告",
+                "公告日期：" + today.minusDays(100).format(SLASH)
+        );
+        passed.setDeadline(
+                today.minusDays(80).format(format) +
+                "（推測年份，已截止）"
+        );
+        Scholarship open = pageWith(
+                "獎學金申請公告",
+                "公告日期：" + today.minusDays(10).format(SLASH)
+        );
+        open.setDeadline(
+                today.plusDays(20).format(format) + "（推測年份）"
+        );
+
+        assertEquals(0.15, scorer.calculateValidity(passed));
+        assertEquals(1.0, scorer.calculateValidity(open));
+    }
+
+    @Test
+    void newerYearInTitleOverridesOlderPageDates() {
+        LocalDate today = LocalDate.now();
+        Scholarship page = pageWith(
+                (today.getYear() + 1) + " 年度獎學金申請公告",
+                "公告日期：" + today.minusDays(200).format(SLASH)
+        );
+
+        assertEquals(0.85, scorer.calculateValidity(page));
+    }
+
+    @Test
+    void confirmedDeadlineStillWinsOverPageDates() {
+        LocalDate today = LocalDate.now();
+        Scholarship page = pageWith(
+                "獎學金申請公告",
+                "公告日期：" + today.minusYears(3).format(SLASH)
+        );
+        page.setDeadline(
+                today.plusDays(30).format(
+                        DateTimeFormatter.ofPattern("yyyy年M月d日")
+                )
+        );
+
+        assertEquals(1.0, scorer.calculateValidity(page));
+    }
+
+    @Test
+    void pageWithoutAnyDateKeepsExistingFallback() {
+        Scholarship noYear = pageWith(
+                "獎學金申請公告",
+                "歡迎符合資格的同學申請。"
+        );
+        Scholarship currentYearTitle = pageWith(
+                LocalDate.now().getYear() + " 年獎學金申請公告",
+                "歡迎符合資格的同學申請。"
+        );
+
+        assertEquals(0.70, scorer.calculateValidity(noYear));
+        assertEquals(0.85, scorer.calculateValidity(currentYearTitle));
     }
 }
