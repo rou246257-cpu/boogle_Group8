@@ -4,6 +4,7 @@ package boogle;
 import java.net.URI;
 import java.text.Normalizer;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
@@ -1111,7 +1112,20 @@ public class Scorer {
             return 1.0;
         }
 
-        // 優先使用標題及網址的年份
+        // 抓不到截止日時，改用頁面上最新的完整日期當證據：
+        // 最新日期都已經過了，代表這一輪申請多半已經結束
+
+        LocalDate latestDate =
+                latestEvidenceDate(scholarship);
+
+        if (latestDate != null) {
+
+            return validityByAge(
+                    evidenceAge(latestDate)
+            );
+        }
+
+        // 頁面上沒有完整日期時，使用標題及網址的年份
 
         int year = latestYear(
                 safe(scholarship.getTitle()) + " "
@@ -1132,36 +1146,115 @@ public class Scorer {
             int currentYear =
                     LocalDate.now().getYear();
 
-            int age = currentYear - year;
-
-            if (age <= 0) {
-
-                return 0.85;
-            }
-
-            if (age == 1) {
-
-                return 0.65;
-            }
-
-            if (age == 2) {
-
-                return 0.40;
-            }
-
-            if (age <= 4) {
-
-                return 0.25;
-            }
-
-            // 五年以上的舊資料
-
-            return 0.10;
+            return validityByAge(currentYear - year);
         }
 
         // 未知期限不等於仍可申請
 
         return 0.70;
+    }
+
+    // 依資料年齡給分（V 的數值維持原本的設計）
+
+    private double validityByAge(int age) {
+
+        if (age <= 0) {
+
+            return 0.85;
+        }
+
+        if (age == 1) {
+
+            return 0.65;
+        }
+
+        if (age == 2) {
+
+            return 0.40;
+        }
+
+        if (age <= 4) {
+
+            return 0.25;
+        }
+
+        // 五年以上的舊資料
+
+        return 0.10;
+    }
+
+    // 最新日期在這段天數內，視為仍在本輪申請期間
+    // （剛發布的公告，截止日可能只是沒抓到）
+
+    private static final int RECENT_DATE_GRACE_DAYS = 30;
+
+    // 把最新日期換算成資料年齡：
+    // 未來或最近 30 天內 → 0（本輪）
+    // 已過去 → 至少 1，之後每滿 365 天再加 1
+
+    private int evidenceAge(LocalDate latestDate) {
+
+        LocalDate today = LocalDate.now();
+
+        if (!latestDate.isBefore(
+                today.minusDays(RECENT_DATE_GRACE_DAYS))) {
+
+            return 0;
+        }
+
+        long days = ChronoUnit.DAYS.between(
+                latestDate,
+                today
+        );
+
+        return 1 + (int) (days / 365);
+    }
+
+    // 收集頁面上最新的日期證據
+
+    private LocalDate latestEvidenceDate(
+            Scholarship scholarship) {
+
+        String content =
+                safe(scholarship.getContentText());
+
+        if (content.isBlank()) {
+
+            content = safe(scholarship.getDescription());
+        }
+
+        LocalDate latest =
+                ScholarshipExtractor.findLatestPageDate(
+                        safe(scholarship.getTitle()) + "\n"
+                        + safe(scholarship.getUrl()) + "\n"
+                        + content
+                );
+
+        if (latest == null) {
+
+            return null;
+        }
+
+        // 標題或網址寫了較新的年度（例如「2027 年度」），
+        // 代表是新一輪的申請，以該年度開始日計算
+
+        int titleYear = latestYear(
+                safe(scholarship.getTitle()) + " "
+                + safe(scholarship.getUrl())
+        );
+
+        if (titleYear > 0) {
+
+            LocalDate yearStart =
+                    LocalDate.of(titleYear, 1, 1);
+
+            if (yearStart.isAfter(latest)) {
+
+                latest = yearStart;
+            }
+        }
+
+        return latest;
     }
 
     private LocalDate parseDeadline(

@@ -600,6 +600,157 @@ public class HTMLHandler {
     }
 
     // ==========================================
+    // 7-1. 擷取發布日期
+    // ==========================================
+
+    // 很多網站把發布日期放在正文區塊外面
+    // （例如標題下方的「2025-09-03 - 作者 - 分類」），
+    // extractMainText 不會帶到。這裡另外找發布日期，
+    // 用來推算沒寫年份的截止日。
+    // 只找「發布」日期，不找「更新」日期，
+    // 避免整站改版讓舊公告看起來像新的。
+
+    private static final java.util.regex.Pattern FULL_DATE_IN_TEXT =
+            java.util.regex.Pattern.compile(
+                    "(?<!\\d)(?:20\\d{2}|1\\d{2})\\s*[年/.-]\\s*" +
+                    "\\d{1,2}\\s*[月/.-]\\s*\\d{1,2}(?!\\d)\\s*日?"
+            );
+
+    private static final java.util.regex.Pattern JSON_LD_PUBLISHED =
+            java.util.regex.Pattern.compile(
+                    "\"datePublished\"\\s*:\\s*\"([^\"]{8,40})\""
+            );
+
+    public String extractPublishDates(
+            String html,
+            String title) {
+
+        if (html == null || html.isBlank()) {
+
+            return "";
+        }
+
+        Document document = Jsoup.parse(html);
+
+        Set<String> dates = new LinkedHashSet<>();
+
+        // 1. 標準的發布日期標記
+
+        for (Element meta : document.select(
+                "meta[property=article:published_time], " +
+                "meta[name=pubdate], " +
+                "meta[name=publishdate], " +
+                "meta[name=date], " +
+                "meta[itemprop=datePublished]")) {
+
+            addIsoDate(dates, meta.attr("content"));
+        }
+
+        for (Element time : document.select(
+                "time[datetime], " +
+                "[itemprop=datePublished]")) {
+
+            String value = time.hasAttr("datetime")
+                    ? time.attr("datetime")
+                    : time.hasAttr("content")
+                            ? time.attr("content")
+                            : time.text();
+
+            addIsoDate(dates, value);
+        }
+
+        java.util.regex.Matcher jsonLd =
+                JSON_LD_PUBLISHED.matcher(html);
+
+        while (jsonLd.find()) {
+
+            addIsoDate(dates, jsonLd.group(1));
+        }
+
+        // 2. 標題正下方的日期（文章資訊列）
+
+        document.select(
+                "script, style, noscript, iframe, " +
+                "svg, template, nav, footer, aside"
+        ).remove();
+
+        String bodyText = normalizeText(
+                document.body().wholeText()
+        );
+
+        String titleKey = titleKey(title);
+
+        if (titleKey.length() >= 6) {
+
+            int index = bodyText.indexOf(titleKey);
+
+            while (index >= 0) {
+
+                int start = index + titleKey.length();
+
+                String after = bodyText.substring(
+                        start,
+                        Math.min(
+                                bodyText.length(),
+                                start + 150
+                        )
+                );
+
+                java.util.regex.Matcher matcher =
+                        FULL_DATE_IN_TEXT.matcher(after);
+
+                if (matcher.find()) {
+
+                    dates.add(matcher.group().trim());
+                }
+
+                index = bodyText.indexOf(
+                        titleKey,
+                        index + 1
+                );
+            }
+        }
+
+        return String.join(" ", dates);
+    }
+
+    // ISO 日期（2025-09-03T10:00:00+08:00）只取日期部分
+    private void addIsoDate(
+            Set<String> dates,
+            String value) {
+
+        if (value == null) {
+
+            return;
+        }
+
+        java.util.regex.Matcher matcher =
+                FULL_DATE_IN_TEXT.matcher(value.trim());
+
+        if (matcher.find()) {
+
+            dates.add(matcher.group().trim());
+        }
+    }
+
+    // 標題去掉網站名稱後的前 20 個字，用來在頁面中找標題位置
+    private String titleKey(String title) {
+
+        if (title == null) {
+
+            return "";
+        }
+
+        String key = title.split(
+                "\\s+[|｜]\\s+|\\s+-\\s+"
+        )[0].trim();
+
+        return key.length() > 20
+                ? key.substring(0, 20)
+                : key;
+    }
+
+    // ==========================================
     // 8. 擷取主要正文
     // ==========================================
 

@@ -1,6 +1,7 @@
 package boogle;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
@@ -48,6 +49,58 @@ class ScholarshipExtractorTest {
     }
 
     @Test
+    void extractsDeadlineFromApplicationCutoffDayLabel() {
+        String date = "2026年9月16日";
+        String expected = LocalDate.of(2026, 9, 16)
+                .isBefore(LocalDate.now())
+                ? date + "（已截止）"
+                : date;
+
+        assertEquals(
+                expected,
+                extractor.extractDeadline(
+                        "申請截止日：115年9月16日(星期三)中午12點"
+                )
+        );
+    }
+
+    @Test
+    void extractsEndOfAnnualApplicationPeriod() {
+        assertEquals(
+                "9月20日（年份未確認）",
+                extractor.extractDeadline(
+                        "傑出人才獎學金－申請須知",
+                        "本獎學金申請時間為每年8月1日起至9月20日止",
+                        "https://www.esunfhc.com/zh-tw/" +
+                        "Foundation/volunteer/Scholarship/Scholarship-Plan"
+                )
+        );
+    }
+
+    @Test
+    void extractsDeadlineBeforeSubmissionInstruction() {
+        String date = "2026年4月8日";
+        String expected = LocalDate.of(2026, 4, 8)
+                .isBefore(LocalDate.now())
+                ? date + "（已截止）"
+                : date;
+
+        assertEquals(
+                expected,
+                extractor.extractDeadline(
+                        "申請程序：申請人應備齊文件，" +
+                        "於115年04月08日(三) 17:00前寄至本中心信箱"
+                )
+        );
+        assertEquals(
+                "未提供",
+                extractor.extractDeadline(
+                        "活動將於115年04月08日(三) 17:00舉行"
+                )
+        );
+    }
+
+    @Test
     void extractsEndOfApplicationRangeAndInfersRocYear() {
         String date = "2020年10月15日";
         String expected = LocalDate.of(2020, 10, 15)
@@ -59,6 +112,42 @@ class ScholarshipExtractorTest {
                 expected,
                 extractor.extractDeadline(
                         "申請日期自109年9月15日起至10月15日止"
+                )
+        );
+    }
+
+    @Test
+    void extractsEndOfApplicationDateRangeWithTwoDigitRocYear() {
+        String date = "2009年3月9日";
+        String expected = LocalDate.of(2009, 3, 9)
+                .isBefore(LocalDate.now())
+                ? date + "（已截止）"
+                : date;
+
+        assertEquals(
+                expected,
+                extractor.extractDeadline(
+                        "（一）申請日期：98年 2月23日~98年3月9日"
+                )
+        );
+        assertEquals(
+                "未提供",
+                extractor.extractDeadline("申請日期：98年3月9日")
+        );
+    }
+
+    @Test
+    void extractsEligibilityFromAwardRecipientSection() {
+        String eligibility =
+                "完成註冊並實際就讀本所之研一學生," +
+                "並有興趣了解與學習國際設計事務者。";
+
+        assertEquals(
+                eligibility,
+                extractor.extractEligibility(
+                        "二. 獎助對象：完成註冊並實際就讀本所之研一學生，" +
+                        "並有興趣了解與學習國際設計事務者。" +
+                        " 三. 獎助名額：至多四名。"
                 )
         );
     }
@@ -205,6 +294,32 @@ class ScholarshipExtractorTest {
     }
 
     @Test
+    void extractsCategoryAmountsFromScholarshipAmountSection() {
+        String text =
+                "三、獎學金金額及名額\n" +
+                "1. 獎學金金額\n" +
+                "1)管理類：一學年新臺幣20萬元整，" +
+                "分2次於每學期發放。\n" +
+                "2)科技類：一學年新臺幣20萬元整，" +
+                "分2次於每學期發放。\n" +
+                "3)人文類：一學年新臺幣10萬元整，" +
+                "分2次於每學期發放。\n" +
+                "2. 獎學金名額由遴選委員會決議分配之。";
+
+        assertEquals(
+                "管理類：新臺幣20萬元（每年）；" +
+                "科技類：新臺幣20萬元（每年）；" +
+                "人文類：新臺幣10萬元（每年）",
+                extractor.extractAmount(
+                        "傑出人才獎學金－申請須知",
+                        text,
+                        "https://www.esunfhc.com/zh-tw/" +
+                        "Foundation/volunteer/Scholarship/Scholarship-Plan"
+                )
+        );
+    }
+
+    @Test
     void stillExtractsDeadlineForIndividualNewsPost() {
         assertEquals(
                 "2026年10月8日（已截止）",
@@ -273,6 +388,118 @@ class ScholarshipExtractorTest {
         assertEquals(
                 "新臺幣6920萬元",
                 extractor.extractAmount(article)
+        );
+    }
+
+    @Test
+    void findsLatestFullDateAcrossFormats() {
+        assertEquals(
+                LocalDate.of(2026, 3, 3),
+                ScholarshipExtractor.findLatestPageDate(
+                        "公告：2025/3/1。民國114年5月6日更新。" +
+                        "Deadline: March 3, 2026. 令和7年1月2日。" +
+                        "Posted 5 June 2025."
+                )
+        );
+    }
+
+    @Test
+    void latestPageDateIgnoresYearlessInvalidAndFarFutureDates() {
+        assertNull(
+                ScholarshipExtractor.findLatestPageDate(
+                        "每年3月31日截止，2026/13/45，" +
+                        (LocalDate.now().getYear() + 10) + "/1/1 願景"
+                )
+        );
+    }
+
+    @Test
+    void infersDeadlineYearFromPublishDate() {
+        // 政大金融系「上海商銀文教基金會獎學金」公告的寫法
+        String title =
+                "[獎學金]財團法人上海商業儲蓄銀行文教基金會獎學金" +
+                "(9/22前提出申請)";
+        String text =
+                "2025-09-03 請備齊申請表、成績單，" +
+                "於9/22(一)下午5點前送至系辦。" +
+                "附件：114年上海商銀獎學金申請表.pdf";
+
+        assertEquals(
+                "2025年9月22日（推測年份，已截止）",
+                extractor.extractDeadline(
+                        title,
+                        text,
+                        "https://banking.nccu.edu.tw/zh_tw/News/94727233"
+                )
+        );
+    }
+
+    @Test
+    void inferredYearCanRollOverToNextYear() {
+        LocalDate expected = LocalDate.of(2026, 1, 15);
+        String suffix = expected.isBefore(LocalDate.now())
+                ? "（推測年份，已截止）"
+                : "（推測年份）";
+
+        assertEquals(
+                "2026年1月15日" + suffix,
+                extractor.extractDeadline(
+                        "獎學金公告(1/15前提出申請)",
+                        "發布日期：2025-12-01"
+                )
+        );
+    }
+
+    @Test
+    void yearlessDeadlineStaysUnconfirmedWithoutAnyPageDate() {
+        assertEquals(
+                "9月22日（年份未確認）",
+                extractor.extractDeadline(
+                        "獎學金公告(9/22前提出申請)",
+                        "請於期限內提出申請。"
+                )
+        );
+    }
+
+    @Test
+    void acceptsChineseTimeOfDayBeforeDeadline() {
+        String date = "2026年4月8日";
+        String expected = LocalDate.of(2026, 4, 8)
+                .isBefore(LocalDate.now())
+                ? date + "（已截止）"
+                : date;
+
+        assertEquals(
+                expected,
+                extractor.extractDeadline(
+                        "請於115年4月8日(三)中午12點前寄至本中心信箱"
+                )
+        );
+    }
+
+    @Test
+    void rangeEndWithoutYearInheritsStartYear() {
+        String date = "2026年3月31日";
+        String expected = LocalDate.of(2026, 3, 31)
+                .isBefore(LocalDate.now())
+                ? date + "（已截止）"
+                : date;
+
+        assertEquals(
+                expected,
+                extractor.extractDeadline(
+                        "申請期間：2026/3/1 ~ 3/31"
+                )
+        );
+    }
+
+    @Test
+    void dateBeforeWithoutActionIsNotTreatedAsDeadline() {
+        assertEquals(
+                "未提供",
+                extractor.extractDeadline(
+                        "本系於十年前成立，3/5前後將舉辦說明會。"
+                )
         );
     }
 }

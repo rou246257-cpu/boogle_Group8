@@ -35,7 +35,7 @@ public class SearchEngine {
     private static final int THREAD_COUNT = 12;
 
     // Tavily 回傳結果後，最多等待 5 秒讀取網頁
-    private static final int SEARCH_TIME_LIMIT_SECONDS = 5;
+    private static final int SEARCH_TIME_LIMIT_SECONDS = 10;
 
     private static final long SEARCH_CACHE_TTL_MILLIS =
             TimeUnit.MINUTES.toMillis(5);
@@ -497,7 +497,35 @@ public class SearchEngine {
                 return null;
             }
 
-            return new ArrayList<>(cached.results);
+            List<Scholarship> results =
+                    new ArrayList<>(cached.results);
+
+            refreshCachedDeadlines(results);
+
+            return results;
+        }
+    }
+
+    void refreshCachedDeadlines(
+            List<Scholarship> results) {
+
+        for (Scholarship scholarship : results) {
+
+            String content =
+                    scholarship.getContentText();
+
+            if (content.isBlank()) {
+
+                continue;
+            }
+
+            scholarship.setDeadline(
+                    extractor.extractDeadline(
+                            scholarship.getTitle(),
+                            content,
+                            scholarship.getUrl()
+                    )
+            );
         }
     }
 
@@ -1265,6 +1293,24 @@ public class SearchEngine {
             text = htmlHandler.extractText(html);
         }
 
+        // 正文裡沒有任何完整日期時，補上正文外的發布日期，
+        // 讓沒寫年份的截止日（例如「9/22前」）可以推算年份
+
+        if (ScholarshipExtractor.findLatestPageDate(text)
+                == null) {
+
+            String publishDates =
+                    htmlHandler.extractPublishDates(
+                            html,
+                            scholarship.getTitle()
+                    );
+
+            if (!publishDates.isBlank()) {
+
+                text = text + "\n發布日期：" + publishDates;
+            }
+        }
+
         fillDetailsFromText(
                 scholarship,
                 text
@@ -1326,9 +1372,15 @@ public class SearchEngine {
     // 16. 多語言獎學金相關性判斷
     // ==========================================
 
-    private boolean isScholarshipRelated(
+    static boolean isScholarshipRelated(
             Scholarship scholarship,
             String content) {
+
+        String title = scholarship.getTitle() == null
+                ? ""
+                : scholarship.getTitle().toLowerCase(
+                        Locale.ROOT
+                );
 
         String text = (
 
@@ -1367,6 +1419,38 @@ public class SearchEngine {
                 "장학생",
                 "유학 지원금"
         };
+
+        String[] nonScholarshipCategoryWords = {
+                "招生訊息",
+                "招生資訊",
+                "招生公告"
+        };
+
+        for (String category : nonScholarshipCategoryWords) {
+
+            if (!title.contains(category)) {
+
+                continue;
+            }
+
+            boolean scholarshipInTitle = false;
+
+            for (String word : words) {
+
+                if (title.contains(word)) {
+
+                    scholarshipInTitle = true;
+                    break;
+                }
+            }
+
+            // 避免招生分類頁只因導覽列提到獎學金而被納入結果。
+
+            if (!scholarshipInTitle) {
+
+                return false;
+            }
+        }
 
         for (String word : words) {
 
